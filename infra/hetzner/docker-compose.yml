@@ -1,0 +1,74 @@
+# Spindle on the shared Hetzner box.
+#
+# Deliberately self-contained: its own project name, network and volumes, no
+# published public ports, and nothing that joins, reads or restarts the
+# Kantara stack running on the same machine. Traffic arrives only through the
+# Cloudflare Tunnel (outbound connection; Caddy on :80/:443 is not involved).
+#
+#   docker compose -p spindle -f infra/hetzner/docker-compose.yml --env-file /opt/spindle/.env up -d --build
+
+name: spindle
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: services/api/Dockerfile
+    image: spindle-api:local
+    container_name: spindle-api
+    restart: unless-stopped
+    env_file: /opt/spindle/.env
+    environment:
+      DESK_URL: http://desk:5555
+      SPINDLE_DATA_DIR: /data
+    volumes:
+      - spindle-data:/data
+    ports:
+      # Loopback only, for the operator over SSH.
+      - "127.0.0.1:8090:8080"
+    networks: [spindle]
+    mem_limit: 512m
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  desk:
+    build:
+      context: ../../services/desk
+    image: spindle-desk:local
+    container_name: spindle-desk
+    restart: unless-stopped
+    environment:
+      DESK_ENV: ${DESK_ENV:-prod}
+    shm_size: 1g
+    volumes:
+      # The same volumes the old accountant-desk container used, so the
+      # WhatsApp login carries over.
+      - accountant-desk-auth:/app/.wwebjs_auth
+      - accountant-desk-cache:/app/.wwebjs_cache
+    networks: [spindle]
+    mem_limit: 1536m
+    logging: *logging
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2
+    container_name: spindle-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - /opt/spindle/cloudflared:/etc/cloudflared:ro
+    networks: [spindle]
+    depends_on: [api]
+    logging: *logging
+
+networks:
+  spindle:
+    name: spindle
+
+volumes:
+  spindle-data:
+    name: spindle-data
+  accountant-desk-auth:
+    external: true
+  accountant-desk-cache:
+    external: true

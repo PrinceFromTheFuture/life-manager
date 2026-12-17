@@ -1,0 +1,8 @@
+# Copied to /opt/spindle/cloudflared/config.yml on the server, next to the
+# tunnel's credentials file. Only the API is published; the desk stays private.
+tunnel: <TUNNEL_ID>
+credentials-file: /etc/cloudflared/<TUNNEL_ID>.json
+ingress:
+  - hostname: spindle.kantara.co.il
+    service: http://api:8080
+  - service: http_status:404

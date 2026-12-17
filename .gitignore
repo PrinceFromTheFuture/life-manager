@@ -1,9 +1,23 @@
 .DS_Store
-desk/node_modules/
-desk/.wwebjs_auth/
-desk/.wwebjs_cache/
-mobile/build/
-mobile/.dart_tool/
+node_modules/
+.env
+.env.*
+!.env.example
+
+# Mobile
+apps/mobile/build/
+apps/mobile/.dart_tool/
+apps/mobile/db_pull.db
+apps/mobile/*.db
+apps/mobile/debug.log
+apps/mobile/tmp_shots/
 *.apk
+*.aab
 *.ipa
 
+# Desk (WhatsApp session)
+services/desk/.wwebjs_auth/
+services/desk/.wwebjs_cache/
+
+# API runtime data
+services/api/data/

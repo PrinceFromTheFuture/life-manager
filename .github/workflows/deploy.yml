@@ -1,59 +1,52 @@
-name: Build & Deploy
+name: Deploy services
 
-# Required repo secrets: SSH_HOST, SSH_USER, SSH_KEY, DESK_ENV (`dev` or `prod`).
+# Rebuilds and restarts Spindle's own stack (API, WhatsApp desk, tunnel) on the
+# Hetzner box. It only ever runs infra/hetzner/deploy.sh there, which touches
+# nothing outside the `spindle` compose project.
+# Repo secrets: SSH_HOST, SSH_USER, SSH_KEY.
 on:
   push:
     branches: [main]
+    paths:
+      - "services/**"
+      - "packages/contracts/**"
+      - "infra/hetzner/**"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
+concurrency:
+  group: deploy-hetzner
+  cancel-in-progress: false
+
 jobs:
-  build-and-deploy:
+  test:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v4
-
-      - name: Resolve image name (lowercase)
-        id: img
-        run: echo "name=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - uses: oven-sh/setup-bun@v2
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+        working-directory: services/api
+      - run: bunx tsc --noEmit -p .
+        working-directory: services/api
+      - run: bun test
+        working-directory: services/api
 
-      - name: Build & push image
-        uses: docker/build-push-action@v6
-        with:
-          context: ./desk
-          push: true
-          tags: ${{ steps.img.outputs.name }}:latest
-
-      - name: Pull & recreate on server
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy on the server
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
+          command_timeout: 30m
           script: |
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-            docker pull ${{ steps.img.outputs.name }}:latest
-            docker rm -f accountant-desk || true
-            # Joins the Kantara stack network so its Caddy edge can reach this
-            # container by name and terminate TLS for
-            # life-manager.receipts.kantara.co.il. The published port is
-            # loopback-only: the desk has no auth of its own, so the public way
-            # in must stay Caddy.
-            docker run -d --name accountant-desk --restart unless-stopped \
-              --network barber-shop-prod_default \
-              -p 127.0.0.1:5555:5555 \
-              --shm-size=1g \
-              -e DESK_ENV='${{ secrets.DESK_ENV }}' \
-              -v accountant-desk-auth:/app/.wwebjs_auth \
-              -v accountant-desk-cache:/app/.wwebjs_cache \
-              ${{ steps.img.outputs.name }}:latest
-            docker image prune -f
+            set -e
+            if [ ! -x /opt/spindle/repo/infra/hetzner/deploy.sh ]; then
+              git clone --quiet https://github.com/PrinceFromTheFuture/life-manager.git /opt/spindle/repo
+            fi
+            /opt/spindle/repo/infra/hetzner/deploy.sh
