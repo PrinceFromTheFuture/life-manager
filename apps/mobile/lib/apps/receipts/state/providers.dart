@@ -153,14 +153,19 @@ class ExpensesController extends AsyncNotifier<List<Expense>> {
     ref.invalidate(activityFeedProvider);
   }
 
+  /// Saves a new slip. With no [receiptSourcePath] it is a manual entry: no
+  /// photo is stored, and a business one reaches the accountant as a
+  /// generated record instead.
   Future<Expense> add({
     required Expense draft,
-    required String receiptSourcePath,
+    String? receiptSourcePath,
   }) async {
-    final saved = await _repo.create(
-      draft: draft,
-      receiptSourcePath: receiptSourcePath,
-    );
+    final saved = receiptSourcePath == null
+        ? await _repo.createWithoutReceipt(draft)
+        : await _repo.create(
+            draft: draft,
+            receiptSourcePath: receiptSourcePath,
+          );
     // Land on the month you just wrote, even if you had stepped the list
     // back to look at an older one before adding.
     final when = saved.occurredAt;

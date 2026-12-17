@@ -175,7 +175,15 @@ class RegisterKeypad extends StatelessWidget {
   }
 }
 
-class _Key extends StatelessWidget {
+/// One key.
+///
+/// Fires on pointer *down*, through a raw [Listener], rather than through an
+/// `InkWell` tap. A tap has to win the gesture arena, and this pad sits inside
+/// sheets and drawers whose drag recognizers compete for the same pointer; on
+/// device that lost keystrokes outright (the amount stayed at 0.00 while the
+/// keys visibly existed). A register key acts the instant it is pressed, so
+/// pointer-down is also simply the right behaviour.
+class _Key extends StatefulWidget {
   const _Key({
     this.label,
     this.icon,
@@ -191,33 +199,69 @@ class _Key extends StatelessWidget {
   final VoidCallback? onLongPress;
 
   @override
+  State<_Key> createState() => _KeyState();
+}
+
+class _KeyState extends State<_Key> {
+  static const _holdFor = Duration(milliseconds: 450);
+
+  bool _down = false;
+  Timer? _hold;
+
+  void _press(PointerDownEvent event) {
+    setState(() => _down = true);
+    widget.onTap();
+    final long = widget.onLongPress;
+    if (long != null) {
+      _hold?.cancel();
+      _hold = Timer(_holdFor, long);
+    }
+  }
+
+  void _release([PointerEvent? _]) {
+    _hold?.cancel();
+    _hold = null;
+    if (mounted && _down) setState(() => _down = false);
+  }
+
+  @override
+  void dispose() {
+    _hold?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.thermal;
 
     return Semantics(
       button: true,
-      label: semanticLabel ?? label,
+      label: widget.semanticLabel ?? widget.label,
+      onTap: widget.onTap,
       child: Padding(
         padding: const EdgeInsets.all(2),
-        child: Material(
-          color: palette.paperShade,
-          borderRadius: BorderRadius.circular(14),
-          child: InkWell(
-            onTap: onTap,
-            onLongPress: onLongPress,
-            child: SizedBox(
-              height: 62,
-              child: Center(
-                child: icon != null
-                    ? SolarIcon(icon!, size: 24, color: palette.print)
-                    : Text(
-                        label!,
-                        style: Type.totalDisplay.copyWith(
-                          fontSize: 26,
-                          color: palette.print,
-                        ),
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: _press,
+          onPointerUp: _release,
+          onPointerCancel: _release,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 60),
+            height: 62,
+            decoration: BoxDecoration(
+              color: _down ? palette.paperShade.withValues(alpha: 0.55) : palette.paperShade,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Center(
+              child: widget.icon != null
+                  ? SolarIcon(widget.icon!, size: 24, color: palette.print)
+                  : Text(
+                      widget.label!,
+                      style: Type.totalDisplay.copyWith(
+                        fontSize: 26,
+                        color: palette.print,
                       ),
-              ),
+                    ),
             ),
           ),
         ),

@@ -140,6 +140,8 @@ export interface CalendarEvent {
   // events arrive expanded, one record per instance.
   recurrence?: string[] | null;
   reminders?: number[] | null;
+  // Set by the phone on a routine it owns (one recurring Google event).
+  deviceSeries?: boolean;
   // Google bookkeeping; never set by a client.
   googleId?: string | null;
   etag?: string | null;

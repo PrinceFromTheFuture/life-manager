@@ -110,5 +110,19 @@ const ModuleMigrations calendarMigrations = ModuleMigrations(
             'WHERE remind_minutes IS NOT NULL',
       ],
     ),
+    Migration(
+      version: 5,
+      statements: [
+        // Which Google calendar an event or routine lives in (a sync calendar
+        // uid). Null is "the default calendar", or not synced yet.
+        'ALTER TABLE calendar_blocks ADD COLUMN calendar_uid TEXT',
+        'ALTER TABLE calendar_series ADD COLUMN calendar_uid TEXT',
+        // Google events carry a free-text place and can be all-day; neither
+        // fits a saved Place or a timed block, so both are kept as given.
+        'ALTER TABLE calendar_blocks ADD COLUMN location_text TEXT',
+        'ALTER TABLE calendar_blocks ADD COLUMN all_day INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE calendar_series ADD COLUMN location_text TEXT',
+      ],
+    ),
   ],
 );

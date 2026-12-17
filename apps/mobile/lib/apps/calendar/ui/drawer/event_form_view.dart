@@ -15,6 +15,8 @@ import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
 import 'package:shopping_list/core/design/widgets/app_icon.dart';
 import 'package:shopping_list/core/design/widgets/multi_view_drawer.dart';
+import 'package:shopping_list/core/sync/sync_store.dart';
+import 'package:shopping_list/sync/synced_calendars.dart';
 
 /// Name it, and everything else is one row away.
 ///
@@ -44,6 +46,7 @@ class _EventFormViewState extends ConsumerState<EventFormView> {
   @override
   void initState() {
     super.initState();
+    unawaited(_session.loadCalendar());
     _title.addListener(() => _session.update((d) => d.title = _title.text));
     _note.addListener(() => _session.note = _note.text);
   }
@@ -76,6 +79,47 @@ class _EventFormViewState extends ConsumerState<EventFormView> {
     _done();
   }
 
+  static String _calendarLabel(List<SyncedCalendar> calendars, String? uid) {
+    final cal = calendars.where((c) => c.uid == uid).firstOrNull;
+    return cal?.summary ?? 'Default';
+  }
+
+  Future<void> _pickCalendar(
+    BuildContext context,
+    EventSession s,
+    List<SyncedCalendar> calendars,
+    String? defaultUid,
+  ) async {
+    final current = s.calendarUid ?? defaultUid;
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Calendar'),
+        children: [
+          for (final cal in calendars)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(cal.uid),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(cal.summary, style: Type.item),
+                        Text(cal.accountEmail, style: Type.caption),
+                      ],
+                    ),
+                  ),
+                  if (cal.uid == current) const Icon(Icons.check, size: 18),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked != null) s.pickCalendar(picked);
+  }
+
   String get _heading {
     if (_session.isRoutine) return 'Routine';
     if (_session.isNew) return 'New event';
@@ -86,6 +130,9 @@ class _EventFormViewState extends ConsumerState<EventFormView> {
   Widget build(BuildContext context) {
     final drawer = MultiViewDrawer.of(context);
     final places = ref.watch(placesProvider).valueOrNull ?? const <Place>[];
+    final synced = ref.watch(syncedCalendarsProvider).valueOrNull;
+    final calendars = synced?.writable ?? const <SyncedCalendar>[];
+    final defaultCalendar = synced?.defaultUid;
 
     return ListenableBuilder(
       listenable: _session,
@@ -158,6 +205,14 @@ class _EventFormViewState extends ConsumerState<EventFormView> {
                           valueColor: place == null ? null : Night.bone,
                           onTap: () => drawer.push('place'),
                         ),
+                        if (calendars.isNotEmpty)
+                          DrawerRow(
+                            icon: SolarIcons.Calendar,
+                            label: 'Calendar',
+                            value: _calendarLabel(calendars, s.calendarUid ?? defaultCalendar),
+                            valueColor: s.calendarUid == null ? null : Night.bone,
+                            onTap: () => _pickCalendar(context, s, calendars, defaultCalendar),
+                          ),
                         if (s.carriesStamp)
                           DrawerRow(
                             icon: SolarIcons.Palette,

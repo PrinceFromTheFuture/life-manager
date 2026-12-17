@@ -597,7 +597,7 @@ void main() {
     final versions = await Migrator.versions(restored.db);
     expect(versions['receipts'], receiptsMigrations.latestVersion);
     expect(versions['groceries'], 1);
-    expect(versions['gym'], 1);
+    expect(versions['gym'], gymMigrations.latestVersion);
     expect(versions['calendar'], calendarMigrations.latestVersion);
 
     final slips = await expenses.recent();

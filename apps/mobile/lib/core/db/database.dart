@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:shopping_list/core/db/core_migrations.dart';
 import 'package:shopping_list/core/db/migration.dart';
 import 'package:shopping_list/core/db/migrator.dart';
+import 'package:shopping_list/core/sync/sync_migrations.dart';
 
 /// Opens the shared database and hands schema management to [Migrator].
 ///
@@ -37,7 +38,9 @@ class AppDatabase {
       options: OpenDatabaseOptions(onConfigure: _onConfigure),
     );
 
-    await Migrator.run(db, [coreMigrations, ...modules]);
+    // Sync's own tables travel with the shell, like core's: every module can
+    // be synced, so none of them owns them.
+    await Migrator.run(db, [coreMigrations, syncMigrations, ...modules]);
     return AppDatabase._(db, dbPath);
   }
 

@@ -10,6 +10,7 @@ import 'package:shopping_list/apps/calendar/data/models/series.dart';
 import 'package:shopping_list/apps/calendar/data/models/ticket.dart';
 import 'package:shopping_list/apps/calendar/state/providers.dart';
 import 'package:shopping_list/core/design/paper_snack.dart';
+import 'package:shopping_list/core/providers.dart';
 
 enum RepeatFreq { never, daily, weekly, monthly }
 
@@ -229,6 +230,45 @@ class EventSession extends ChangeNotifier {
   Reminder reminder;
   bool saving = false;
 
+  /// The Google calendar this event lives in (a sync calendar uid). Null
+  /// means "the default calendar"; it is only written when the user picks.
+  String? calendarUid;
+  bool _calendarPicked = false;
+
+  void pickCalendar(String uid) {
+    calendarUid = uid;
+    _calendarPicked = true;
+    notifyListeners();
+  }
+
+  /// Reads which calendar an existing event or routine is in.
+  Future<void> loadCalendar() async {
+    final blockId = ticket?.blockId;
+    final seriesId = series?.id ?? ticket?.seriesId;
+    if (blockId == null && seriesId == null) return;
+    try {
+      final db = controller.ref.read(databaseProvider).db;
+      final rows = blockId != null
+          ? await db.query('calendar_blocks', columns: ['calendar_uid'], where: 'id = ?', whereArgs: [blockId])
+          : await db.query('calendar_series', columns: ['calendar_uid'], where: 'id = ?', whereArgs: [seriesId]);
+      final uid = rows.isEmpty ? null : rows.first['calendar_uid'] as String?;
+      if (uid != null && !_calendarPicked) {
+        calendarUid = uid;
+        if (hasListeners) notifyListeners();
+      }
+    } on Object {
+      // No database (widget tests with a fake repository): nothing to show.
+    }
+  }
+
+  Future<void> _place(String table, int? id) async {
+    if (!_calendarPicked || id == null) return;
+    await controller.ref
+        .read(databaseProvider)
+        .db
+        .update(table, {'calendar_uid': calendarUid}, where: 'id = ?', whereArgs: [id]);
+  }
+
   final DateTime _initialStart;
   final int _initialDuration;
   final RepeatRule _initialRepeat;
@@ -293,6 +333,7 @@ class EventSession extends ChangeNotifier {
     try {
       if (isRoutine) {
         await controller.updateSeries(_seriesDraft(name));
+        await _place('calendar_series', series?.id);
         _snack('Routine updated');
         return;
       }
@@ -301,6 +342,9 @@ class EventSession extends ChangeNotifier {
         final everyTime = _routineRuleChanged || scope == EditScope.all;
         if (everyTime && series != null) {
           await controller.updateSeries(_seriesDraft(name, from: ticket));
+          // A Google instance can't live in another calendar alone, so a
+          // calendar change always applies to the whole routine.
+          await _place('calendar_series', series!.id);
           if (ticket.overridden) await controller.clearOverride(ticket);
           _snack('Every time · ${repeat.describe()}');
         } else {
@@ -323,7 +367,8 @@ class EventSession extends ChangeNotifier {
         final existing = await controller.ref.read(calendarRepositoryProvider).blockById(ticket.blockId!);
         if (existing == null) return;
         if (repeat.repeats) {
-          await controller.addSeries(_seriesDraft(name));
+          final routine = await controller.addSeries(_seriesDraft(name));
+          await _place('calendar_series', routine.id);
           await controller.deleteBlock(existing.id!);
           _snack('Now a routine · ${repeat.describe()}');
           return;
@@ -344,15 +389,17 @@ class EventSession extends ChangeNotifier {
             reminder: reminder,
           ),
         );
+        await _place('calendar_blocks', existing.id);
         return;
       }
 
       if (repeat.repeats) {
-        await controller.addSeries(_seriesDraft(name));
+        final routine = await controller.addSeries(_seriesDraft(name));
+        await _place('calendar_series', routine.id);
         _snack('Routine added · ${repeat.describe()}');
         return;
       }
-      await controller.addBlock(
+      final block = await controller.addBlock(
         title: name,
         startsAt: startsAt,
         durationMinutes: duration,
@@ -362,6 +409,7 @@ class EventSession extends ChangeNotifier {
         iconId: iconId,
         reminder: reminder,
       );
+      await _place('calendar_blocks', block.id);
     } finally {
       saving = false;
       if (hasListeners) notifyListeners();

@@ -7,6 +7,9 @@ import 'package:intl/intl.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'package:shopping_list/apps/receipts/data/accountant_desk.dart';
+import 'package:shopping_list/core/providers.dart';
+import 'package:shopping_list/sync/sync_controller.dart';
+import 'package:shopping_list/sync/sync_service.dart';
 import 'package:shopping_list/apps/receipts/data/models/expense.dart';
 import 'package:shopping_list/apps/receipts/state/providers.dart';
 import 'package:shopping_list/apps/receipts/ui/expense_detail_screen.dart';
@@ -36,14 +39,44 @@ class _AccountantQueueScreenState extends ConsumerState<AccountantQueueScreen> {
     return AccountantDesk(origin);
   }
 
+  /// Paired with the Spindle server: the server owns delivery (it retries,
+  /// survives restarts, and confirms each send), so the tray only asks it to
+  /// send now. Returns null when this phone is not paired.
+  Future<int?> _sendViaServer(List<Expense> slips) async {
+    final api = await ref.read(syncCredentialsProvider).api();
+    if (api == null) return null;
+    // Make sure the server has these slips and their photos first.
+    await ref.read(syncControllerProvider.notifier).syncNow();
+    final db = ref.read(databaseProvider).db;
+    final uids = <String>[];
+    for (final slip in slips) {
+      final uid = slip.id == null ? null : await expenseUid(db, slip.id!);
+      if (uid != null) uids.add(uid);
+    }
+    if (uids.isEmpty) {
+      throw AccountantDeskException('These slips have not reached the server yet. Try again in a moment.');
+    }
+    return (await api.sendToAccountant(uids)).length;
+  }
+
   Future<bool> _send(List<Expense> slips, {required bool stays}) async {
-    final desk = _desk();
     setState(() => _busy = true);
     await WakelockPlus.enable();
     try {
+      final viaServer = await _sendViaServer(slips);
+      if (viaServer != null) {
+        if (!mounted) return !stays;
+        showPaperSnack(
+          context,
+          message: viaServer == 1
+              ? 'Queued for the accountant. It leaves the tray once WhatsApp confirms.'
+              : '$viaServer slips queued for the accountant.',
+        );
+        return !stays;
+      }
       final sent = await ref.read(expensesProvider.notifier).handToAccountant(
             slips,
-            desk: desk,
+            desk: _desk(),
           );
       if (!mounted) return !stays;
       final again = slips.every((s) => s.transmittedAt != null);

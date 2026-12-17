@@ -21,6 +21,8 @@ import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
 import 'package:shopping_list/core/providers.dart';
 import 'package:shopping_list/core/settings/api_keys.dart';
+import 'package:shopping_list/sync/sync_controller.dart';
+import 'package:shopping_list/sync/sync_screen.dart';
 
 /// Account and settings.
 class AccountScreen extends ConsumerWidget {
@@ -40,6 +42,7 @@ class AccountScreen extends ConsumerWidget {
             padding: const EdgeInsets.only(bottom: Space.xxl),
             children: [
               const _PortraitSetting(),
+              const _SyncEntry(),
               if (ReminderService.supported) const _ReminderSection(),
               Padding(
                 padding:
@@ -788,6 +791,34 @@ class _DataRow extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Sync, Google calendars and the accountant desk live on their own screen.
+class _SyncEntry extends ConsumerWidget {
+  const _SyncEntry();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.thermal;
+    final phase = ref.watch(syncControllerProvider);
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg),
+      leading: const SolarIcon(SolarIcons.Refresh, size: 22),
+      title: Text('Sync & calendars', style: Type.item.copyWith(color: palette.print)),
+      subtitle: Text(
+        switch (phase) {
+          SyncPhase.unpaired => 'Not paired',
+          SyncPhase.syncing => 'Syncing…',
+          SyncPhase.failed => 'Last sync failed',
+          SyncPhase.idle => 'Up to date',
+        },
+        style: Type.caption.copyWith(color: palette.faded),
+      ),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const SyncScreen()),
       ),
     );
   }

@@ -361,6 +361,7 @@ export class Google {
       this.dropCalendar(cal.uid);
     }
     this.ensureDefaultCalendar();
+    this.flushPending();
   }
 
   private dropCalendar(uid: string): void {
@@ -398,7 +399,9 @@ export class Google {
     const spindleSeries = new Set(
       this.records
         .list<CalendarEvent>("calendar_event")
-        .filter((r) => r.data.origin === "spindle" && r.data.recurrence?.length && r.data.googleId)
+        // Only routines a phone owns: it draws those itself. A recurring event
+        // made over MCP has no local routine, so its instances stay visible.
+        .filter((r) => r.data.deviceSeries === true && r.data.recurrence?.length && r.data.googleId)
         .map((r) => r.data.googleId!),
     );
 
@@ -493,12 +496,27 @@ export class Google {
 
   // ------------------------------------------------------------ write side
 
-  private resolveTarget(data: CalendarEvent): CalendarRow {
+  private resolveTarget(data: CalendarEvent): CalendarRow | null {
     const uid = data.calendarUid ?? this.defaultCalendar();
-    if (!uid) throw new Error("No Google calendar is connected yet");
-    const cal = this.calendarRow(uid);
-    if (!cal) throw new Error(`calendar ${uid} is not connected`);
-    return cal;
+    if (!uid) return null;
+    // A calendar that was disconnected: fall back to the default.
+    return this.calendarRow(uid) ?? (data.calendarUid ? this.calendarRow(this.defaultCalendar() ?? "") : null);
+  }
+
+  /**
+   * Events made in Spindle that never reached Google: saved before any
+   * account was connected, or before Google sign-in was set up at all.
+   */
+  flushPending(): number {
+    if (!googleConfigured() || !this.defaultCalendar()) return 0;
+    let queued = 0;
+    for (const record of this.records.list<CalendarEvent>("calendar_event")) {
+      const data = record.data;
+      if (record.deleted || data.googleId || data.origin === "google" || data.instanceOfSpindleSeries) continue;
+      this.jobs.enqueue(WRITE_EVENT, record.uid, { uid: record.uid });
+      queued++;
+    }
+    return queued;
   }
 
   /** Finds where an event lives on Google now, which may differ from where it is asked to be. */
@@ -529,6 +547,8 @@ export class Google {
     if (data.instanceOfSpindleSeries) return; // the series owns it
 
     const target = this.resolveTarget(data);
+    // Nothing connected yet: flushPending writes it once an account is.
+    if (!target) return;
     const body = toGoogle(data);
 
     if (!data.googleId) {
@@ -647,5 +667,6 @@ export class Google {
   /** The safety net under push: sweep every account on a timer. */
   pollAll(): void {
     for (const account of this.accounts()) this.jobs.enqueue(SYNC_ACCOUNT, account.id, { accountId: account.id });
+    this.flushPending();
   }
 }

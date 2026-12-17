@@ -342,6 +342,28 @@ describe("google", () => {
     expect(insert?.body.summary).toBe("Haircut");
   });
 
+  test("events saved before any Google account was connected are written once one is", async () => {
+    // The phone syncs an event while no account is connected: nothing to do yet, and no failure.
+    services.records.push([{ entity: "calendar_event", uid: "early1", data: { title: "Early", startsAt: Date.now(), endsAt: Date.now() + 1_800_000 }, updatedAt: Date.now() }], "device");
+    await services.jobs.tick();
+    expect(services.records.get("calendar_event", "early1")!.data.googleId).toBeUndefined();
+    expect(services.jobs.list().filter((j) => j.status === "failed")).toHaveLength(0);
+
+    connectAccount();
+    googleRoutes.push((method, url) => {
+      if (url.pathname.endsWith("/users/me/calendarList")) {
+        return Response.json({ items: [{ id: "primary@x", summary: "Me", primary: true, accessRole: "owner" }] });
+      }
+      if (method === "GET" && url.pathname.endsWith("/events")) return Response.json({ items: [], nextSyncToken: "t" });
+      if (method === "POST" && url.pathname.endsWith("/events")) return Response.json({ id: "late1", etag: '"1"' });
+      if (url.pathname.endsWith("/watch")) return Response.json({ resourceId: "r", expiration: String(Date.now() + 9e8) });
+      return undefined;
+    });
+    await services.google.syncAccount("sub1");
+    await services.jobs.tick();
+    expect(services.records.get("calendar_event", "early1")!.data.googleId).toBe("late1");
+  });
+
   test("a cancelled Google event deletes the record", async () => {
     connectAccount();
     const calUid = calendarUidFor("sub1", "c");

@@ -73,6 +73,9 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
 
   AmountEntry _amount = AmountEntry();
   String? _receiptSourcePath;
+
+  /// Chosen on the capture stage: this slip has no photo and is typed in.
+  bool _noReceipt = false;
   int? _categoryId;
   int? _paymentMethodId;
   DateTime _occurredAt = DateTime.now();
@@ -359,7 +362,7 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
 
   bool get _canSave =>
       _amount.agorot != null &&
-      (_receiptSourcePath != null || _isEditing) &&
+      (_receiptSourcePath != null || _isEditing || _noReceipt) &&
       !_saving;
 
   Future<void> _save() async {
@@ -400,7 +403,7 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
       } else {
         final now = DateTime.now();
         created = await controller.add(
-          receiptSourcePath: _receiptSourcePath!,
+          receiptSourcePath: _receiptSourcePath,
           draft: Expense(
             occurredAt: _occurredAt,
             amountMinor: amount,
@@ -546,7 +549,7 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
   @override
   Widget build(BuildContext context) {
     final palette = context.thermal;
-    final hasReceipt = _receiptSourcePath != null || _isEditing;
+    final hasReceipt = _receiptSourcePath != null || _isEditing || _noReceipt;
     final presence = ref.watch(apiKeyPresenceProvider);
     final keysReady = presence.valueOrNull;
     final canScan = keysReady != null &&
@@ -563,6 +566,12 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
       body = _CaptureStage(
         busy: _busy,
         onAdd: _capture,
+        onSkip: () => setState(() {
+          _noReceipt = true;
+          _scanChoiceMade = true;
+          _keypadOpen = true;
+          if (!_locationSettled) unawaited(_fillLocation());
+        }),
       );
     } else if (offerScan && keysLoading) {
       body = const Center(child: CircularProgressIndicator());
@@ -812,10 +821,14 @@ class _CaptureStage extends StatelessWidget {
   const _CaptureStage({
     required this.busy,
     required this.onAdd,
+    required this.onSkip,
   });
 
   final bool busy;
   final VoidCallback onAdd;
+
+  /// No photo exists (a bank line, a lost slip): type it in instead.
+  final VoidCallback onSkip;
 
   @override
   Widget build(BuildContext context) {
@@ -843,6 +856,14 @@ class _CaptureStage extends StatelessWidget {
               onPressed: busy ? null : onAdd,
               icon: const SolarIcon(SolarIcons.CameraMinimalistic, size: 20),
               label: const Text('Add the receipt'),
+            ),
+          ),
+          const SizedBox(height: Space.sm),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              onPressed: busy ? null : onSkip,
+              child: const Text('No receipt — type it in'),
             ),
           ),
         ],
