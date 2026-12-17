@@ -8,6 +8,7 @@ import 'package:shopping_list/apps/groceries/groceries_app.dart';
 import 'package:shopping_list/apps/gym/gym_app.dart';
 import 'package:shopping_list/apps/home/home_app.dart';
 import 'package:shopping_list/apps/receipts/receipts_app.dart';
+import 'package:shopping_list/core/app/app_launch.dart';
 import 'package:shopping_list/core/app/mini_app.dart';
 import 'package:shopping_list/core/app/registry.dart';
 import 'package:shopping_list/core/db/database.dart';
@@ -28,6 +29,7 @@ const List<MiniApp> installedApps = [
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppLaunch.listen();
 
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,

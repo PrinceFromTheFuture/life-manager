@@ -87,5 +87,28 @@ const ModuleMigrations calendarMigrations = ModuleMigrations(
         'ALTER TABLE calendar_overrides ADD COLUMN icon_id TEXT',
       ],
     ),
+    Migration(
+      version: 3,
+      statements: [
+        // Minutes before the start; null is no reminder. An occurrence moved
+        // this time only keeps its routine's reminder.
+        'ALTER TABLE calendar_blocks ADD COLUMN remind_minutes INTEGER',
+        'ALTER TABLE calendar_series ADD COLUMN remind_minutes INTEGER',
+      ],
+    ),
+    Migration(
+      version: 4,
+      statements: [
+        // Any number of leads, "30,1440"; "" is none. Null is a row from
+        // before, and reads as the standard 30 minutes and 1 day; a lead
+        // chosen under version 3 joins them. remind_minutes is left unread.
+        'ALTER TABLE calendar_blocks ADD COLUMN reminders TEXT',
+        'ALTER TABLE calendar_series ADD COLUMN reminders TEXT',
+        "UPDATE calendar_blocks SET reminders = remind_minutes || ',30,1440' "
+            'WHERE remind_minutes IS NOT NULL',
+        "UPDATE calendar_series SET reminders = remind_minutes || ',30,1440' "
+            'WHERE remind_minutes IS NOT NULL',
+      ],
+    ),
   ],
 );

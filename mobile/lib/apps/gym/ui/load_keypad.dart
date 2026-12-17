@@ -87,7 +87,7 @@ class RepsEntry {
   /// Same as [LoadEntry.replaceOnType] — last-set reps are a suggestion.
   final bool replaceOnType;
 
-  static const int _maxDigits = 3;
+  static const int _maxDigits = 5;
 
   String get raw => _raw;
   bool get isEmpty => _raw.isEmpty;
@@ -117,7 +117,7 @@ class RepsEntry {
   RepsEntry clear() => RepsEntry();
 
   RepsEntry add(int delta) {
-    final next = (value + delta).clamp(0, 999);
+    final next = (value + delta).clamp(0, 99999);
     return RepsEntry(
       raw: next == 0 ? '' : next.toString(),
       replaceOnType: replaceOnType,

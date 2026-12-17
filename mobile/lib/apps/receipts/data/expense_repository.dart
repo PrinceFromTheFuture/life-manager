@@ -49,6 +49,11 @@ class AccountStanding {
   final int todayDeltaMinor;
 
   int get owedMinor => committed.values.fold(0, (sum, value) => sum + value);
+
+  /// Nominal is [balanceMinor]. Real also deducts credit charges still on the
+  /// open statement. They have not left the account, but they are already spent.
+  int shownMinor({required bool real}) =>
+      real ? balanceMinor - owedMinor : balanceMinor;
 }
 
 /// Standings that belong on the page right now.
@@ -734,6 +739,10 @@ class ExpenseRepository {
   Future<int?> activeAccountViewId() => views.activeId();
 
   Future<void> setActiveAccountView(int? id) => views.setActive(id);
+
+  Future<bool> realBalances() => views.realBalances();
+
+  Future<void> setRealBalances(bool real) => views.setRealBalances(real);
 
   Future<AccountView> saveAccountView(AccountView view) => views.save(view);
 

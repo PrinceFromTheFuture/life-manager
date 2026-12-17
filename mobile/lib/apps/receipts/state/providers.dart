@@ -326,6 +326,12 @@ final activeAccountViewIdProvider = FutureProvider<int?>((ref) {
   return ref.watch(expenseRepositoryProvider).activeAccountViewId();
 });
 
+/// Real deducts open credit-card charges from every view. Nominal does not.
+final realBalancesProvider = FutureProvider<bool>((ref) {
+  ref.watch(financeRevisionProvider);
+  return ref.watch(expenseRepositoryProvider).realBalances();
+});
+
 final accountLedgerProvider =
     FutureProvider.autoDispose.family<List<LedgerLine>, int>((ref, accountId) {
   ref.watch(expensesProvider);
@@ -409,6 +415,11 @@ class FinanceController {
 
   Future<void> selectAccountView(int? id) async {
     await _repo.setActiveAccountView(id);
+    _touch();
+  }
+
+  Future<void> setRealBalances(bool real) async {
+    await _repo.setRealBalances(real);
     _touch();
   }
 

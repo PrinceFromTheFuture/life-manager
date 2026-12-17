@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'package:flutty_solar_icons/solar_icons_flutter.dart';
+
+import 'package:shopping_list/apps/home/ui/home_palette.dart';
 import 'package:shopping_list/core/design/stamp_ink.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
-import 'package:shopping_list/core/design/widgets/app_icon.dart';
 
 /// The ink, as a printed mark — the same stamp language as the hub feed's
 /// left bar, sized for a chip, a row, or a lookups list.
@@ -56,21 +58,21 @@ class StampInkPad extends StatelessWidget {
 
     final well = Material(
       color: fill,
-      shape: RoundedRectangleBorder(
-        borderRadius: Radii.key,
-        side: BorderSide(
-          color: selected ? palette.print : Colors.transparent,
-          width: 2,
-        ),
-      ),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
+        customBorder: const CircleBorder(),
         onTap: onTap,
-        borderRadius: Radii.key,
         child: SizedBox(
           width: 44,
           height: 44,
           child: selected
-              ? AppIcon(SolarIcons.CheckCircle, size: 18, color: palette.paper)
+              ? const SolarIcon(
+                  SolarIcons.CheckRead,
+                  weight: SolarIconWeight.linear,
+                  size: 18,
+                  color: HomePalette.bone,
+                )
               : null,
         ),
       ),
@@ -119,7 +121,7 @@ Future<StampInk?> showStampInkPicker({
     builder: (context) => AlertDialog(
       backgroundColor: palette.paper,
       surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       titleTextStyle: Type.display.copyWith(fontSize: 20, color: palette.print),
       title: Text(title),
       content: SingleChildScrollView(

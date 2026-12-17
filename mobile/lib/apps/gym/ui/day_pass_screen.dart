@@ -3,15 +3,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutty_solar_icons/solar_icons_flutter.dart';
 import 'package:intl/intl.dart';
 
+import 'package:shopping_list/apps/gym/data/effort.dart';
 import 'package:shopping_list/apps/gym/data/gym_activity.dart';
+import 'package:shopping_list/apps/gym/data/models/exercise_kind.dart';
 import 'package:shopping_list/apps/gym/data/models/gym_set.dart';
+import 'package:shopping_list/apps/gym/data/models/routine.dart';
 import 'package:shopping_list/apps/gym/state/providers.dart';
+import 'package:shopping_list/apps/gym/ui/live_workout_screen.dart';
+import 'package:shopping_list/apps/gym/ui/muscle_figure.dart';
 import 'package:shopping_list/apps/gym/ui/exercises_screen.dart';
 import 'package:shopping_list/apps/gym/ui/progress_screen.dart';
 import 'package:shopping_list/apps/gym/ui/record_set_screen.dart';
 import 'package:shopping_list/apps/home/ui/home_palette.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
+import 'package:shopping_list/core/design/widgets/multi_view_drawer.dart';
 import 'package:shopping_list/core/design/widgets/night_plate.dart';
 import 'package:shopping_list/core/util/load.dart';
 
@@ -21,10 +27,13 @@ import 'package:shopping_list/core/util/load.dart';
 /// date looks at earlier passes. Recording a set lands on today unless you
 /// pick another day on the stamp itself.
 class DayPassScreen extends ConsumerStatefulWidget {
-  const DayPassScreen({super.key, this.day});
+  const DayPassScreen({super.key, this.day, this.embedded = false});
 
   /// When opened from the hub feed, the pass for that day. Otherwise today.
   final DateTime? day;
+
+  /// Inside the gym shell the shell already owns the bar and the tabs.
+  final bool embedded;
 
   @override
   ConsumerState<DayPassScreen> createState() => _DayPassScreenState();
@@ -34,7 +43,8 @@ class _DayPassScreenState extends ConsumerState<DayPassScreen> {
   @override
   void initState() {
     super.initState();
-    final target = GymActivity.startOfDay(widget.day ?? DateTime.now());
+    if (widget.day == null) return;
+    final target = GymActivity.startOfDay(widget.day!);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(selectedDayProvider.notifier).state = target;
@@ -45,6 +55,31 @@ class _DayPassScreenState extends ConsumerState<DayPassScreen> {
   Widget build(BuildContext context) {
     final palette = context.thermal;
     final blocks = ref.watch(dayBlocksProvider);
+
+    final page = Column(
+      children: [
+        const _DaySelector(),
+        Expanded(
+          child: blocks.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(Space.lg),
+                child: Text(
+                  '$e',
+                  style: Type.caption.copyWith(color: palette.faded),
+                ),
+              ),
+            ),
+            data: (items) =>
+                items.isEmpty ? const _BlankPass() : _PassBody(blocks: items),
+          ),
+        ),
+        const _PassActions(),
+      ],
+    );
+
+    if (widget.embedded) return page;
 
     return Scaffold(
       backgroundColor: palette.paper,
@@ -69,49 +104,7 @@ class _DayPassScreenState extends ConsumerState<DayPassScreen> {
           const SizedBox(width: Space.sm),
         ],
       ),
-      body: Column(
-        children: [
-          const _DaySelector(),
-          Expanded(
-            child: blocks.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(Space.lg),
-                  child: Text(
-                    '$e',
-                    style: Type.caption.copyWith(color: palette.faded),
-                  ),
-                ),
-              ),
-              data: (items) =>
-                  items.isEmpty ? const _BlankPass() : _PassBody(blocks: items),
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: Container(
-        color: palette.paper,
-        padding: EdgeInsets.fromLTRB(
-          Space.lg,
-          Space.md,
-          Space.lg,
-          Space.md + MediaQuery.paddingOf(context).bottom,
-        ),
-        child: SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            onPressed: () => RecordSetScreen.open(context),
-            icon: const SolarIcon(
-              SolarIcons.AddCircle,
-              weight: SolarIconWeight.linear,
-              color: HomePalette.ink,
-              size: 18,
-            ),
-            label: const Text('Record a set'),
-          ),
-        ),
-      ),
+      body: page,
     );
   }
 }
@@ -143,6 +136,8 @@ class _DaySelector extends ConsumerWidget {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final isToday = day == today;
+
+    final feeling = ref.watch(dayFeelingProvider).valueOrNull;
 
     final setCount = blocks.maybeWhen(
       data: (items) => items.fold<int>(0, (n, b) => n + b.sets.length),
@@ -189,6 +184,13 @@ class _DaySelector extends ConsumerWidget {
                         ),
                         style: Type.caption.copyWith(color: palette.faded),
                       ),
+                      if (feeling != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          _feelingWord(feeling),
+                          style: Type.caption.copyWith(color: palette.carbon),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -225,6 +227,142 @@ class _DaySelector extends ConsumerWidget {
     if (difference == 1) return 'Yesterday';
     if (difference < 7) return DateFormat('EEEE d MMM').format(date);
     return DateFormat('EEE d MMM yyyy').format(date);
+  }
+}
+
+const _feelingWords = ['Easy', 'Solid', 'Hard', 'Heavy', 'Spent'];
+
+String _feelingWord(int feeling) {
+  final index = feeling - 1;
+  if (index < 0 || index >= _feelingWords.length) return '';
+  return _feelingWords[index];
+}
+
+class _PassActions extends ConsumerWidget {
+  const _PassActions();
+
+  Future<void> _start(BuildContext context, WidgetRef ref) async {
+    final routines = await ref.read(routinesProvider.future);
+    if (!context.mounted) return;
+    if (routines.isEmpty) {
+      ref.read(gymTabProvider.notifier).state = 1;
+      return;
+    }
+    final picked = await showMultiViewDrawer<Routine>(
+      context: context,
+      initial: 'pick',
+      views: {
+        'pick': DrawerView(
+          builder: (_) => _WorkoutPicker(routines: routines),
+        ),
+      },
+    );
+    if (picked == null || !context.mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LiveWorkoutScreen(routine: picked),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.thermal;
+    return Container(
+      color: palette.paper,
+      padding: EdgeInsets.fromLTRB(
+        Space.lg,
+        Space.md,
+        Space.lg,
+        Space.md + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () => _start(context, ref),
+              child: const Text('Workout'),
+            ),
+          ),
+          const SizedBox(width: Space.md),
+          Expanded(
+            flex: 2,
+            child: FilledButton.icon(
+              onPressed: () => RecordSetScreen.open(context),
+              icon: const SolarIcon(
+                SolarIcons.AddCircle,
+                weight: SolarIconWeight.linear,
+                color: HomePalette.ink,
+                size: 18,
+              ),
+              label: const Text('Record a set'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkoutPicker extends StatelessWidget {
+  const _WorkoutPicker({required this.routines});
+
+  final List<Routine> routines;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const DrawerViewHeader(title: 'Start'),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg),
+            children: [
+              for (final routine in routines)
+                _PickerRow(
+                  routine: routine,
+                  onTap: () => MultiViewDrawer.of(context).close(routine),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PickerRow extends StatelessWidget {
+  const _PickerRow({required this.routine, required this.onTap});
+
+  final Routine routine;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.thermal;
+    final moves = routine.moves.length;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: Space.md),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                routine.name,
+                style: Type.item.copyWith(color: palette.print),
+              ),
+            ),
+            Text(
+              '$moves ${moves == 1 ? 'exercise' : 'exercises'}',
+              style: Type.caption.copyWith(color: palette.faded),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -289,6 +427,18 @@ class _ExerciseBlock extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.thermal;
+    final day = ref.watch(selectedDayProvider);
+    final prior = ref.watch(priorSessionProvider((block.exerciseId, day)));
+    final nowScore = Effort.score(block.kind, [
+      for (final set in block.sets) _effortOf(set),
+    ]);
+    final before = prior.maybeWhen(
+      data: (sets) => sets.isEmpty
+          ? null
+          : Effort.score(block.kind, [for (final set in sets) _effortOf(set)]),
+      orElse: () => null,
+    );
+    final verdict = before == null ? null : Effort.compare(before, nowScore);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -299,10 +449,28 @@ class _ExerciseBlock extends ConsumerWidget {
             onTap: onRecord,
             child: Row(
               children: [
+                MuscleFigure(
+                  primary: block.muscles,
+                  secondary: block.secondary,
+                  height: 56,
+                ),
+                const SizedBox(width: Space.md),
                 Expanded(
-                  child: Text(
-                    block.name.toUpperCase(),
-                    style: Type.eyebrow.copyWith(color: palette.faded),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        block.name.toUpperCase(),
+                        style: Type.eyebrow.copyWith(color: palette.faded),
+                      ),
+                      if (verdict != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          verdict.line,
+                          style: Type.caption.copyWith(color: palette.carbon),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 Text(
@@ -315,17 +483,39 @@ class _ExerciseBlock extends ConsumerWidget {
         ),
         const SizedBox(height: Space.sm),
         for (var i = 0; i < block.sets.length; i++)
-          _SetRow(set: block.sets[i], index: i + 1),
+          _SetRow(set: block.sets[i], index: i + 1, kind: block.kind),
       ],
     );
   }
 }
 
+EffortSet _effortOf(GymSet set) => EffortSet(
+      reps: set.reps,
+      weightG: set.weightG,
+      durationS: set.durationS,
+      distanceM: set.distanceM,
+      heightMm: set.heightMm,
+    );
+
 class _SetRow extends ConsumerWidget {
-  const _SetRow({required this.set, required this.index});
+  const _SetRow({
+    required this.set,
+    required this.index,
+    required this.kind,
+  });
 
   final GymSet set;
   final int index;
+  final ExerciseKind kind;
+
+  String _line() => MeasureFormat.performed(
+        kind: kind,
+        reps: set.reps,
+        weightG: set.weightG,
+        durationS: set.durationS,
+        distanceM: set.distanceM,
+        heightMm: set.heightMm,
+      );
 
   /// A stamped set is a record of work. Swiping it away between sets is easy
   /// to do by accident, and there is no undo once the row is gone — so this
@@ -346,7 +536,7 @@ class _SetRow extends ConsumerWidget {
             contentTextStyle: Type.body.copyWith(color: palette.print),
             title: const Text('Delete this set?'),
             content: Text(
-              '${Load.format(set.weightG)} × ${set.reps} is deleted for good.',
+              '${_line()} is deleted for good.',
             ),
             actions: [
               TextButton(
@@ -418,14 +608,15 @@ class _SetRow extends ConsumerWidget {
                 const SizedBox(width: Space.md),
                 Expanded(
                   child: Text(
-                    Load.format(set.weightG),
+                    _line(),
                     style: Type.item.copyWith(color: palette.print),
                   ),
                 ),
-                Text(
-                  '× ${set.reps}',
-                  style: Type.monoBold.copyWith(color: palette.print),
-                ),
+                if (set.restS > 0)
+                  Text(
+                    MeasureFormat.clock(set.restS),
+                    style: Type.caption.copyWith(color: palette.faded),
+                  ),
               ],
             ),
           ),

@@ -1,11 +1,13 @@
 import 'package:sqflite/sqflite.dart';
 
 import 'package:shopping_list/apps/gym/data/dao/exercise_dao.dart';
+import 'package:shopping_list/apps/gym/data/dao/routine_dao.dart';
 import 'package:shopping_list/apps/gym/data/dao/set_dao.dart';
 import 'package:shopping_list/apps/gym/data/gym_activity.dart';
 import 'package:shopping_list/apps/gym/data/models/exercise.dart';
 import 'package:shopping_list/apps/gym/data/models/gym_set.dart';
 import 'package:shopping_list/apps/gym/data/models/progress.dart';
+import 'package:shopping_list/apps/gym/data/models/routine.dart';
 import 'package:shopping_list/core/activity/activity_dao.dart';
 import 'package:shopping_list/core/activity/activity_entry.dart';
 import 'package:shopping_list/core/db/database.dart';
@@ -19,6 +21,7 @@ class GymRepository {
 
   ExerciseDao get _exercises => ExerciseDao(_db.db);
   SetDao get _sets => SetDao(_db.db);
+  RoutineDao get _routines => RoutineDao(_db.db);
 
   Future<List<Exercise>> exercises() => _exercises.all();
 
@@ -36,6 +39,9 @@ class GymRepository {
 
   Future<void> reorderExercises(List<int> idsInOrder) =>
       _exercises.reorder(idsInOrder);
+
+  Future<void> saveExercise(Exercise exercise) =>
+      _exercises.saveProfile(exercise);
 
   Future<int> exerciseUsage(int id) => _exercises.usage(id);
 
@@ -65,28 +71,21 @@ class GymRepository {
 
   Future<List<GymSet>> setsOnDay(DateTime day) => _sets.onDay(day);
 
-  Future<List<ExerciseBlock>> blocksOnDay(DateTime day) async {
-    final sets = await _sets.onDay(day);
-    final order = <int>[];
-    final grouped = <int, List<GymSet>>{};
-    final names = <int, String>{};
-    for (final set in sets) {
-      if (!grouped.containsKey(set.exerciseId)) {
-        order.add(set.exerciseId);
-        grouped[set.exerciseId] = [];
-        names[set.exerciseId] = set.exerciseName ?? 'Exercise';
-      }
-      grouped[set.exerciseId]!.add(set);
-    }
-    return [
-      for (final id in order)
-        ExerciseBlock(
-          exerciseId: id,
-          name: names[id]!,
-          sets: grouped[id]!,
-        ),
-    ];
-  }
+  Future<List<ExerciseBlock>> blocksOnDay(DateTime day) => _sets.blocks(day);
+
+  Future<List<GymSet>> previousSession(int exerciseId, DateTime beforeDay) =>
+      _sets.previousSession(exerciseId, beforeDay);
+
+  Future<int?> feeling(DateTime day) => _sets.feeling(day);
+
+  Future<void> setFeeling(DateTime day, int feeling) =>
+      _sets.setFeeling(day, feeling);
+
+  Future<List<Routine>> routines() => _routines.all();
+
+  Future<Routine> saveRoutine(Routine routine) => _routines.save(routine);
+
+  Future<void> deleteRoutine(int id) => _routines.delete(id);
 
   Future<int> volumeOnDay(DateTime day) => _sets.volumeOnDay(day);
 
@@ -100,6 +99,10 @@ class GymRepository {
     required int reps,
     required int weightG,
     required DateTime day,
+    int durationS = 0,
+    int distanceM = 0,
+    int heightMm = 0,
+    int restS = 0,
   }) {
     return _db.db.transaction((txn) async {
       final now = DateTime.now();
@@ -113,6 +116,10 @@ class GymRepository {
           occurredAt: occurredAt,
           reps: reps,
           weightG: weightG,
+          durationS: durationS,
+          distanceM: distanceM,
+          heightMm: heightMm,
+          restS: restS,
           createdAt: now,
         ),
       );
@@ -120,11 +127,16 @@ class GymRepository {
         id: exerciseId,
         weightG: weightG,
         reps: reps,
+        durationS: durationS,
+        distanceM: distanceM,
+        heightMm: heightMm,
       );
       await _syncDayActivity(txn, sets, day);
       return saved;
     });
   }
+
+  Future<void> patchRest(int id, int restS) => _sets.patchRest(id, restS);
 
   Future<void> deleteSet(int id) async {
     await _db.db.transaction((txn) async {

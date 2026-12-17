@@ -5,9 +5,11 @@ import 'package:intl/intl.dart';
 
 import 'package:shopping_list/apps/gym/data/gym_activity.dart';
 import 'package:shopping_list/apps/gym/data/models/exercise.dart';
+import 'package:shopping_list/apps/gym/data/models/exercise_kind.dart';
 import 'package:shopping_list/apps/gym/state/providers.dart';
 import 'package:shopping_list/apps/gym/ui/exercises_screen.dart';
 import 'package:shopping_list/apps/gym/ui/load_keypad.dart';
+import 'package:shopping_list/apps/gym/ui/muscle_figure.dart';
 import 'package:shopping_list/apps/gym/ui/stamp.dart';
 import 'package:shopping_list/apps/home/ui/home_palette.dart';
 import 'package:shopping_list/core/design/paper_snack.dart';
@@ -48,7 +50,9 @@ class _RecordSetScreenState extends ConsumerState<RecordSetScreen> {
   late DateTime _day;
   LoadEntry _load = LoadEntry();
   RepsEntry _reps = RepsEntry();
+  RepsEntry _extra = RepsEntry();
   KeypadField _field = KeypadField.weight;
+  bool _onExtra = false;
   bool _logging = false;
   bool _didPrefill = false;
 
@@ -62,22 +66,36 @@ class _RecordSetScreenState extends ConsumerState<RecordSetScreen> {
   void _apply(Exercise exercise) {
     _exerciseId = exercise.id;
     _didPrefill = true;
+    _onExtra = false;
+    final kind = exercise.kind;
     _load = (exercise.lastWeightG != null
             ? LoadEntry.fromGrams(exercise.lastWeightG!)
             : LoadEntry())
         .pendingReplace;
-    _reps = (exercise.lastReps != null
-            ? RepsEntry.fromValue(exercise.lastReps!)
-            : RepsEntry.fromValue(8))
-        .pendingReplace;
-    _field = KeypadField.weight;
+    final primary = switch (kind) {
+      ExerciseKind.duration => exercise.lastDurationS ?? 30,
+      ExerciseKind.distance => exercise.lastDistanceM ?? 1000,
+      ExerciseKind.height => (exercise.lastHeightMm ?? 400) ~/ 10,
+      _ => exercise.lastReps ?? 8,
+    };
+    _reps = RepsEntry.fromValue(primary).pendingReplace;
+    final extra = switch (kind) {
+      ExerciseKind.distance => exercise.lastDurationS ?? 0,
+      ExerciseKind.height => exercise.lastReps ?? 1,
+      _ => 0,
+    };
+    _extra = RepsEntry.fromValue(extra).pendingReplace;
+    _field = kind.usesWeight ? KeypadField.weight : KeypadField.reps;
   }
 
-  void _focus(KeypadField field) {
+  void _focus(KeypadField field, {bool extra = false}) {
     setState(() {
       _field = field;
+      _onExtra = extra;
       if (field == KeypadField.weight) {
         _load = _load.pendingReplace;
+      } else if (extra) {
+        _extra = _extra.pendingReplace;
       } else {
         _reps = _reps.pendingReplace;
       }
@@ -88,25 +106,56 @@ class _RecordSetScreenState extends ConsumerState<RecordSetScreen> {
     setState(() => _apply(exercise));
   }
 
+  bool _canLog(Exercise exercise) => switch (exercise.kind) {
+        ExerciseKind.duration ||
+        ExerciseKind.distance ||
+        ExerciseKind.height =>
+          _reps.value > 0,
+        _ => _reps.value > 0,
+      };
+
   Future<void> _log(Exercise exercise) async {
-    if (_logging) return;
-    final reps = _reps.value;
-    if (reps <= 0) return;
+    if (_logging || !_canLog(exercise)) return;
+    final kind = exercise.kind;
+    final reps = switch (kind) {
+      ExerciseKind.duration || ExerciseKind.distance => 0,
+      ExerciseKind.height => _extra.value,
+      _ => _reps.value,
+    };
+    final weightG = kind.usesWeight ? _load.grams : 0;
+    final durationS = switch (kind) {
+      ExerciseKind.duration => _reps.value,
+      ExerciseKind.distance => _extra.value,
+      _ => 0,
+    };
+    final distanceM = kind == ExerciseKind.distance ? _reps.value : 0;
+    final heightMm = kind == ExerciseKind.height ? _reps.value * 10 : 0;
 
     setState(() => _logging = true);
     try {
       await ref.read(gymControllerProvider).logSet(
             exerciseId: exercise.id!,
             reps: reps,
-            weightG: _load.grams,
+            weightG: weightG,
             day: _day,
+            durationS: durationS,
+            distanceM: distanceM,
+            heightMm: heightMm,
           );
       if (!mounted) return;
       await showSetStamp(
         context,
         exercise: exercise.name,
-        weightG: _load.grams,
+        weightG: weightG,
         reps: reps,
+        line: MeasureFormat.performed(
+          kind: kind,
+          reps: kind == ExerciseKind.height ? _extra.value : reps,
+          weightG: weightG,
+          durationS: durationS,
+          distanceM: distanceM,
+          heightMm: heightMm,
+        ),
       );
     } on Exception catch (e) {
       if (!mounted) return;
@@ -139,13 +188,29 @@ class _RecordSetScreenState extends ConsumerState<RecordSetScreen> {
     setState(() => _day = GymActivity.startOfDay(picked));
   }
 
+  ExerciseKind _kindOfSelected() {
+    final all = ref.read(exercisesProvider).valueOrNull ?? const <Exercise>[];
+    for (final exercise in all) {
+      if (exercise.id == _exerciseId) return exercise.kind;
+    }
+    return ExerciseKind.weightReps;
+  }
+
   void _nudge(int direction) {
     HapticFeedback.selectionClick();
     setState(() {
       if (_field == KeypadField.weight) {
         _load = _load.addGrams(direction * 2500);
+      } else if (_onExtra) {
+        _extra = _extra.add(direction);
       } else {
-        _reps = _reps.add(direction);
+        final step = switch (_kindOfSelected()) {
+          ExerciseKind.duration => 5,
+          ExerciseKind.distance => 100,
+          ExerciseKind.height => 5,
+          _ => 1,
+        };
+        _reps = _reps.add(direction * step);
       }
     });
   }
@@ -198,6 +263,8 @@ class _RecordSetScreenState extends ConsumerState<RecordSetScreen> {
                         load: _load,
                         reps: _reps,
                         field: _field,
+                        onExtra: _onExtra,
+                        extra: _extra,
                         onField: _focus,
                         onNudge: _nudge,
                         onPickDay: _pickDay,
@@ -211,11 +278,17 @@ class _RecordSetScreenState extends ConsumerState<RecordSetScreen> {
                 SetKeypad(
                   field: _field,
                   load: _load,
-                  reps: _reps,
+                  reps: _onExtra ? _extra : _reps,
                   onLoad: (next) => setState(() => _load = next),
-                  onReps: (next) => setState(() => _reps = next),
+                  onReps: (next) => setState(() {
+                    if (_onExtra) {
+                      _extra = next;
+                    } else {
+                      _reps = next;
+                    }
+                  }),
                   onLog: _logging ? () {} : () => _log(logging),
-                  canLog: !_logging && _reps.value > 0,
+                  canLog: !_logging && _canLog(logging),
                 ),
             ],
           );
@@ -300,9 +373,7 @@ class _RackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.thermal;
-    final last = exercise.lastWeightG == null
-        ? 'No sets yet'
-        : '${Load.format(exercise.lastWeightG!)}  ×  ${exercise.lastReps ?? 0}';
+    final last = exercise.lastLine;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.sm),
@@ -319,6 +390,12 @@ class _RackRow extends StatelessWidget {
             ),
             child: Row(
               children: [
+                MuscleFigure(
+                  primary: exercise.muscles,
+                  secondary: exercise.secondary,
+                  height: 64,
+                ),
+                const SizedBox(width: Space.md),
                 Expanded(
                   child: Text(
                     exercise.name,
@@ -346,6 +423,8 @@ class _SetEditor extends ConsumerWidget {
     required this.load,
     required this.reps,
     required this.field,
+    required this.onExtra,
+    required this.extra,
     required this.onField,
     required this.onNudge,
     required this.onPickDay,
@@ -357,7 +436,9 @@ class _SetEditor extends ConsumerWidget {
   final LoadEntry load;
   final RepsEntry reps;
   final KeypadField field;
-  final ValueChanged<KeypadField> onField;
+  final bool onExtra;
+  final RepsEntry extra;
+  final void Function(KeypadField field, {bool extra}) onField;
   final ValueChanged<int> onNudge;
   final VoidCallback onPickDay;
   final VoidCallback onSwitch;
@@ -375,10 +456,28 @@ class _SetEditor extends ConsumerWidget {
           onTap: onSwitch,
           child: Row(
             children: [
+              MuscleFigure(
+                primary: exercise.muscles,
+                secondary: exercise.secondary,
+                height: 72,
+              ),
+              const SizedBox(width: Space.md),
               Expanded(
-                child: Text(
-                  exercise.name.toUpperCase(),
-                  style: Type.eyebrow.copyWith(color: palette.carbon),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      exercise.name.toUpperCase(),
+                      style: Type.eyebrow.copyWith(color: palette.carbon),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      exercise.kind == ExerciseKind.assisted
+                          ? 'Assisted · less is harder'
+                          : exercise.kind.label,
+                      style: Type.caption.copyWith(color: palette.faded),
+                    ),
+                  ],
                 ),
               ),
               Text(
@@ -394,7 +493,7 @@ class _SetEditor extends ConsumerWidget {
             n == 0
                 ? 'First set'
                 : 'Set ${n + 1}'
-                    '${exercise.lastWeightG == null ? '' : ' · last ${Load.format(exercise.lastWeightG!)} × ${exercise.lastReps}'}',
+                    '${exercise.lastLine == 'No sets yet' ? '' : ' · last ${exercise.lastLine}'}',
             style: Type.caption.copyWith(color: palette.faded),
           ),
           orElse: () => const SizedBox.shrink(),
@@ -417,27 +516,14 @@ class _SetEditor extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: Space.xl),
-        Row(
-          children: [
-            Expanded(
-              child: _ValueField(
-                label: 'Reps',
-                value: reps.display,
-                selected: field == KeypadField.reps,
-                onTap: () => onField(KeypadField.reps),
-              ),
-            ),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: _ValueField(
-                label: 'Weight',
-                value: load.display,
-                unit: Load.unit,
-                selected: field == KeypadField.weight,
-                onTap: () => onField(KeypadField.weight),
-              ),
-            ),
-          ],
+        _Fields(
+          kind: exercise.kind,
+          load: load,
+          reps: reps,
+          extra: extra,
+          field: field,
+          onExtra: onExtra,
+          onField: onField,
         ),
         const SizedBox(height: Space.md),
         Row(
@@ -445,14 +531,14 @@ class _SetEditor extends ConsumerWidget {
             Expanded(
               child: OutlinedButton(
                 onPressed: () => onNudge(-1),
-                child: Text(field == KeypadField.weight ? '− 2.5 kg' : '− 1'),
+                child: Text(_nudgeLabel(exercise.kind, field, down: true)),
               ),
             ),
             const SizedBox(width: Space.md),
             Expanded(
               child: OutlinedButton(
                 onPressed: () => onNudge(1),
-                child: Text(field == KeypadField.weight ? '+ 2.5 kg' : '+ 1'),
+                child: Text(_nudgeLabel(exercise.kind, field, down: false)),
               ),
             ),
           ],
@@ -468,6 +554,97 @@ class _SetEditor extends ConsumerWidget {
     if (difference == 0) return 'Today';
     if (difference == 1) return 'Yesterday';
     return DateFormat('EEE d MMM').format(date);
+  }
+}
+
+String _nudgeLabel(ExerciseKind kind, KeypadField field, {required bool down}) {
+  final sign = down ? '−' : '+';
+  if (field == KeypadField.weight) return '$sign 2.5 kg';
+  return switch (kind) {
+    ExerciseKind.duration => '$sign 5s',
+    ExerciseKind.distance => '$sign 100 m',
+    ExerciseKind.height => '$sign 5 cm',
+    _ => '$sign 1',
+  };
+}
+
+class _Fields extends StatelessWidget {
+  const _Fields({
+    required this.kind,
+    required this.load,
+    required this.reps,
+    required this.extra,
+    required this.field,
+    required this.onExtra,
+    required this.onField,
+  });
+
+  final ExerciseKind kind;
+  final LoadEntry load;
+  final RepsEntry reps;
+  final RepsEntry extra;
+  final KeypadField field;
+  final bool onExtra;
+  final void Function(KeypadField field, {bool extra}) onField;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = switch (kind) {
+      ExerciseKind.duration => ('Time', reps.display, 's', false),
+      ExerciseKind.distance => ('Distance', reps.display, 'm', false),
+      ExerciseKind.height => ('Height', reps.display, 'cm', false),
+      ExerciseKind.reps => ('Reps', reps.display, null, false),
+      ExerciseKind.assisted => ('Reps', reps.display, null, false),
+      ExerciseKind.weightReps => ('Reps', reps.display, null, false),
+    };
+    final secondary = switch (kind) {
+      ExerciseKind.weightReps => (
+          'Weight',
+          load.display,
+          Load.unit,
+          true,
+        ),
+      ExerciseKind.assisted => (
+          'Assist',
+          load.display,
+          Load.unit,
+          true,
+        ),
+      ExerciseKind.distance => ('Time', extra.display, 's', false),
+      ExerciseKind.height => ('Jumps', extra.display, null, false),
+      _ => null,
+    };
+
+    return Row(
+      children: [
+        Expanded(
+          child: _ValueField(
+            label: primary.$1,
+            value: primary.$2,
+            unit: primary.$3,
+            selected: field == KeypadField.reps && !onExtra,
+            onTap: () => onField(KeypadField.reps),
+          ),
+        ),
+        if (secondary != null) ...[
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: _ValueField(
+              label: secondary.$1,
+              value: secondary.$2,
+              unit: secondary.$3,
+              selected: secondary.$4
+                  ? field == KeypadField.weight
+                  : onExtra,
+              onTap: () => onField(
+                secondary.$4 ? KeypadField.weight : KeypadField.reps,
+                extra: !secondary.$4,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 }
 

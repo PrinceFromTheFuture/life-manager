@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upcoming_widget_label">Upcoming</string>
+    <string name="upcoming_widget_description">Your next events, soonest first, each in its own ink.</string>
+    <string name="upcoming_widget_title">UPCOMING</string>
+    <string name="upcoming_widget_empty">Nothing in the next seven days.</string>
+</resources>

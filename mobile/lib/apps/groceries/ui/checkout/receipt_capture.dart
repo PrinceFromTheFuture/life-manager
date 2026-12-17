@@ -3,9 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutty_solar_icons/solar_icons_flutter.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:flutter/services.dart';
 
 import 'package:shopping_list/apps/home/ui/home_palette.dart';
+import 'package:shopping_list/core/media/pick_photo.dart';
 import 'package:shopping_list/core/design/paper_snack.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
@@ -29,26 +30,21 @@ class ReceiptCapture extends ConsumerStatefulWidget {
 class _ReceiptCaptureState extends ConsumerState<ReceiptCapture> {
   bool _busy = false;
 
-  Future<void> _pick(ImageSource source) async {
+  Future<void> _pick() async {
     setState(() => _busy = true);
 
     try {
-      final picked = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 2000,
-        imageQuality: 85,
-      );
-      if (picked == null) return;
-      await ref.read(activeListProvider.notifier).attachReceipt(picked.path);
+      final path = await pickPhoto(context);
+      if (path == null) return;
+      await ref.read(activeListProvider.notifier).attachReceipt(path);
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      showPaperSnack(context, message: "Couldn't open the photo chooser. ($e)");
     } on Exception catch (e) {
-      // State what happened and what to do about it. No apology, no vagueness.
       if (!mounted) return;
       showPaperSnack(
         context,
-        message: source == ImageSource.camera
-            ? "Couldn't open the camera. Check camera access in Settings, "
-                'or choose a photo instead. ($e)'
-            : "Couldn't load that photo. Try another one. ($e)",
+        message: "Couldn't load that photo. Try another one. ($e)",
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -62,36 +58,22 @@ class _ReceiptCaptureState extends ConsumerState<ReceiptCapture> {
     if (path != null) {
       return _AttachedReceipt(
         relativePath: path,
-        onReplace: _busy ? null : () => _pick(ImageSource.camera),
+        onReplace: _busy ? null : _pick,
         onRemove: _busy
             ? null
             : () => ref.read(activeListProvider.notifier).removeReceipt(),
       );
     }
 
-    return Row(
-      children: [
-        Expanded(
-          flex: 2,
-          child: FilledButton.icon(
-            onPressed: _busy ? null : () => _pick(ImageSource.camera),
-            icon: const SolarIcon(
-              SolarIcons.CameraMinimalistic,
-              weight: SolarIconWeight.linear,
-              color: HomePalette.ink,
-              size: 18,
-            ),
-            label: const Text('Photograph receipt'),
-          ),
-        ),
-        const SizedBox(width: Space.md),
-        Expanded(
-          child: OutlinedButton(
-            onPressed: _busy ? null : () => _pick(ImageSource.gallery),
-            child: const Text('Choose'),
-          ),
-        ),
-      ],
+    return FilledButton.icon(
+      onPressed: _busy ? null : _pick,
+      icon: const SolarIcon(
+        SolarIcons.CameraMinimalistic,
+        weight: SolarIconWeight.linear,
+        color: HomePalette.ink,
+        size: 18,
+      ),
+      label: const Text('Add receipt'),
     );
   }
 }
@@ -147,7 +129,7 @@ class _AttachedReceipt extends ConsumerWidget {
         const SizedBox(height: Space.sm),
         Row(
           children: [
-            TextButton(onPressed: onReplace, child: const Text('Retake')),
+            TextButton(onPressed: onReplace, child: const Text('Change photo')),
             const SizedBox(width: Space.sm),
             TextButton(onPressed: onRemove, child: const Text('Remove')),
           ],

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resource shrinking drops anything nothing references by id. The
+     notification icon is only ever looked up by name, from Dart, so without
+     this the release build has no icon and every reminder fails to schedule. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_reminder" />

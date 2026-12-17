@@ -1,7 +1,7 @@
 name: shopping_list
 description: A personal grocery shopping list — build it, shop it, close it out.
 publish_to: 'none'
-version: 1.0.11+12
+version: 1.0.12+13
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -37,7 +37,8 @@ dependencies:
   flutty_solar_icons: ^1.0.4
   # Home bar: the black pill swings, and the active label fades in.
   flutter_animate: ^4.5.2
-
+  flutter_local_notifications: ^22.3.1
+  timezone: ^0.11.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -47,9 +48,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-
-  assets:
-    - assets/home/profile.jpg
 
   # Fonts are bundled, never fetched at runtime — the app has to look right
   # standing in a store with no signal.

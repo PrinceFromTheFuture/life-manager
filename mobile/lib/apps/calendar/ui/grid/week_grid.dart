@@ -28,7 +28,8 @@ import 'package:shopping_list/core/design/paper_snack.dart';
 /// About 3.3 days fit across, so the next day always peeks in. Past Saturday
 /// (or before Sunday) the columns rubber-band and a "Next week" cue arms;
 /// letting go there slides the next week in. A horizontal pinch steps between
-/// one day, 3.3 and the whole week; a vertical pinch changes the hour height.
+/// one day, 3.3 and the whole week; a vertical pinch changes the hour height,
+/// down to the whole day on one screen.
 class WeekGrid extends ConsumerStatefulWidget {
   const WeekGrid({
     super.key,
@@ -155,6 +156,9 @@ class WeekGridState extends ConsumerState<WeekGrid>
   ColumnScale get columns => ColumnScale(viewport: _viewport, days: _density);
 
   bool get _reduced => MediaQuery.disableAnimationsOf(context);
+
+  /// Low enough that midnight to midnight fits on screen at once.
+  double get _minHour => math.min(GridMetrics.minHourHeight, _bodyHeight / 24);
 
   @override
   void initState() {
@@ -412,9 +416,8 @@ class WeekGridState extends ConsumerState<WeekGrid>
     final ratio = math.max(40, span) / pinch.span;
 
     if (pinch.axis == _PinchAxis.hours) {
-      final next = (pinch.hourHeight * ratio)
-          .clamp(GridMetrics.minHourHeight, GridMetrics.maxHourHeight);
-      final focalY = pinch.focal.dy - GridMetrics.header - 1;
+      final next = (pinch.hourHeight * ratio).clamp(_minHour, GridMetrics.maxHourHeight);
+      final focalY = pinch.focal.dy - GridMetrics.rule;
       final content = pinch.v + focalY;
       final v = content * (next / pinch.hourHeight) - focalY;
       setState(() => _hourHeight = next);
@@ -434,12 +437,19 @@ class WeekGridState extends ConsumerState<WeekGrid>
   }) {
     final body = _active?.state;
     final content = fromH + focalX;
-    final h = content * (fromDensity / density) - focalX;
     setState(() => _density = density);
+    _gate.columns = columns;
+    final h = (content * (fromDensity / density) - focalX).clamp(0.0, columns.maxOffset);
     if (body != null && body.horizontal.hasClients) {
-      body.horizontal.jumpTo(h.clamp(0.0, columns.maxOffset));
+      // Not jumpTo: the scroller still has the old width's extent until the
+      // next layout, so a jump past it would bounce back for a frame. The
+      // corrected offset is what that layout reads.
+      final position = body.horizontal.position;
+      if (position is ScrollPositionWithSingleContext) position.goIdle();
+      position.correctPixels(h);
     }
-    _publishLens(h.clamp(0.0, columns.maxOffset));
+    _h.value = h;
+    _publishLens(h);
   }
 
   void _endPinch() {
@@ -448,6 +458,10 @@ class WeekGridState extends ConsumerState<WeekGrid>
     if (pinch == null) return;
     if (pinch.axis == _PinchAxis.hours) {
       _gate.open = true;
+      if (_hourHeight != _minHour && _hourHeight < _minHour * 1.08) {
+        HapticFeedback.selectionClick();
+        setState(() => _hourHeight = _minHour);
+      }
       return;
     }
     final target = GridMetrics.densities.reduce(
@@ -462,7 +476,10 @@ class WeekGridState extends ConsumerState<WeekGrid>
     if (target != pinch.density) HapticFeedback.selectionClick();
     void land() {
       _gate.open = true;
-      _settleColumns();
+      // After the frame that lays the columns out at their final width.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _settleColumns();
+      });
     }
 
     if (_reduced || (target - from).abs() < 0.01) {
@@ -522,7 +539,7 @@ class WeekGridState extends ConsumerState<WeekGrid>
   // Lift.
 
   int _minutesAt(Offset local, WeekBodyState body) =>
-      scale.minutes(local.dy - GridMetrics.header - 1 + body.v).floor();
+      scale.minutes(local.dy - GridMetrics.rule + body.v).floor();
 
   int _dayAt(Offset local, WeekBodyState body) =>
       ((local.dx + body.h) / columns.width).floor().clamp(0, 6);
@@ -612,7 +629,7 @@ class WeekGridState extends ConsumerState<WeekGrid>
     const zone = GridMetrics.autoScrollZone;
     const max = GridMetrics.autoScrollMax;
 
-    final y = local.dy - GridMetrics.header - 1;
+    final y = local.dy - GridMetrics.rule;
     var dv = 0.0;
     if (y < zone) {
       dv = -max * (1 - (y / zone)).clamp(0.0, 1.0);
@@ -797,7 +814,9 @@ class WeekGridState extends ConsumerState<WeekGrid>
     return LayoutBuilder(
       builder: (context, constraints) {
         _viewport = math.max(1, constraints.maxWidth - GridMetrics.gutter);
-        _bodyHeight = math.max(1, constraints.maxHeight - GridMetrics.header - 1);
+        _bodyHeight = math.max(1, constraints.maxHeight - GridMetrics.rule);
+        if (_hourHeight < _minHour) _hourHeight = _minHour;
+        _gate.columns = columns;
         if (_active == null) {
           final todayIndex = Days.between(nav.week, _now);
           final initialV = _initialV();
@@ -831,7 +850,7 @@ class WeekGridState extends ConsumerState<WeekGrid>
                 children: [
                   const SizedBox(
                     width: GridMetrics.gutter,
-                    height: GridMetrics.header + 1,
+                    height: GridMetrics.rule,
                   ),
                   Expanded(
                     child: TimeGutter(
@@ -877,7 +896,7 @@ class WeekGridState extends ConsumerState<WeekGrid>
                           ),
                         ),
                         Positioned.fill(
-                          top: GridMetrics.header + 1,
+                          top: GridMetrics.rule,
                           child: EdgeCue(
                             pull: _pull,
                             label: (side) => side > 0 ? 'Next week' : 'Previous week',
@@ -885,7 +904,7 @@ class WeekGridState extends ConsumerState<WeekGrid>
                         ),
                         if (_lift != null)
                           Positioned.fill(
-                            top: GridMetrics.header + 1,
+                            top: GridMetrics.rule,
                             child: IgnorePointer(child: _liftedCard(places)),
                           ),
                       ],
@@ -967,7 +986,7 @@ class WeekGridState extends ConsumerState<WeekGrid>
                       width: 18,
                       height: 3,
                       decoration: BoxDecoration(
-                        color: Night.bone.withValues(alpha: lift.resize ? 0.9 : 0.35),
+                        color: Night.onInk.withValues(alpha: lift.resize ? 0.8 : 0.3),
                         borderRadius: const BorderRadius.all(Radius.circular(2)),
                       ),
                     ),

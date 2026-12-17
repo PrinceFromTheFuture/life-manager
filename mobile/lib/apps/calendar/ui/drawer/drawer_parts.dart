@@ -144,12 +144,16 @@ class DrawerPrimaryButton extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.busy = false,
+    this.color = Night.bone,
   });
 
   final String label;
   final VoidCallback? onTap;
   final SolarIconData? icon;
   final bool busy;
+
+  /// The plate. Bone, or [Night.danger] for a commit that destroys.
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -162,7 +166,7 @@ class DrawerPrimaryButton extends StatelessWidget {
         duration: const Duration(milliseconds: 150),
         opacity: enabled || busy ? 1 : 0.35,
         child: Material(
-          color: Night.bone,
+          color: color,
           borderRadius: const BorderRadius.all(Radius.circular(16)),
           child: InkWell(
             borderRadius: const BorderRadius.all(Radius.circular(16)),

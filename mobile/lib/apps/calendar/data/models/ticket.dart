@@ -1,3 +1,5 @@
+import 'package:shopping_list/apps/calendar/data/models/reminder.dart';
+
 /// A visible blotter ticket — a fly block, or one expanded occurrence.
 class Ticket {
   const Ticket({
@@ -13,6 +15,7 @@ class Ticket {
     this.seriesId,
     this.blockId,
     this.overridden = false,
+    this.reminder = Reminder.none,
   });
 
   /// Stable for this visible row: `block:12` or `series:3:millis`.
@@ -28,6 +31,7 @@ class Ticket {
   final int? seriesId;
   final int? blockId;
   final bool overridden;
+  final Reminder reminder;
 
   bool get fromRegistry => seriesId != null;
 
@@ -56,5 +60,6 @@ class Ticket {
         seriesId: seriesId,
         blockId: blockId,
         overridden: overridden ?? this.overridden,
+        reminder: reminder,
       );
 }

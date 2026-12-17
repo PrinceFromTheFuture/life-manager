@@ -1,4 +1,5 @@
 import 'package:shopping_list/apps/gym/data/models/exercise.dart';
+import 'package:shopping_list/apps/gym/data/models/exercise_kind.dart';
 
 /// This week's training, for the top of the progress screen.
 class WeekSummary {
@@ -28,6 +29,9 @@ class WorkoutMark {
     required this.topReps,
     required this.sets,
     required this.volumeGramReps,
+    this.kind = ExerciseKind.weightReps,
+    this.rawScore = 0,
+    this.actualScore = 0,
   });
 
   final DateTime day;
@@ -39,13 +43,25 @@ class WorkoutMark {
   final int topReps;
   final int sets;
   final int volumeGramReps;
+  final ExerciseKind kind;
+
+  /// Sum of the sets, order ignored.
+  final double rawScore;
+
+  /// Same work, with later sets counted more.
+  final double actualScore;
 
   /// Loaded movements plot kilograms. A bodyweight streak plots reps,
   /// otherwise every point would sit on zero.
   static bool plotByReps(List<WorkoutMark> marks) =>
-      marks.isNotEmpty && marks.every((m) => m.topWeightG == 0);
+      marks.isNotEmpty &&
+      marks.every((m) => m.kind == ExerciseKind.weightReps) &&
+      marks.every((m) => m.topWeightG == 0);
 
-  int plotValue({required bool byReps}) => byReps ? topReps : topWeightG;
+  int plotValue({required bool byReps}) {
+    if (kind != ExerciseKind.weightReps) return actualScore.round();
+    return byReps ? topReps : topWeightG;
+  }
 }
 
 /// What one exercise has done, for the progress list.

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import 'package:shopping_list/apps/calendar/data/expand/days.dart';
 import 'package:shopping_list/apps/calendar/data/expand/weekdays.dart';
+import 'package:shopping_list/apps/calendar/data/models/reminder.dart';
 import 'package:shopping_list/apps/calendar/data/models/series.dart';
 import 'package:shopping_list/apps/calendar/data/models/ticket.dart';
 import 'package:shopping_list/apps/calendar/state/providers.dart';
@@ -136,9 +137,11 @@ class EventSession extends ChangeNotifier {
     required this.inkId,
     required this.iconId,
     required this.repeat,
+    required this.reminder,
   })  : _initialStart = startsAt,
         _initialDuration = duration,
         _initialRepeat = repeat,
+        _initialReminder = reminder,
         _initialTitle = title,
         _initialLocation = locationId;
 
@@ -159,6 +162,7 @@ class EventSession extends ChangeNotifier {
         inkId: null,
         iconId: null,
         repeat: const RepeatRule(),
+        reminder: Reminder.standard,
       );
 
   factory EventSession.edit({
@@ -180,6 +184,7 @@ class EventSession extends ChangeNotifier {
         inkId: ticket.inkId,
         iconId: ticket.iconId,
         repeat: series == null ? const RepeatRule() : RepeatRule.of(series),
+        reminder: ticket.reminder,
       );
 
   /// A routine on its own, from the routines list. Its next time stands in
@@ -203,6 +208,7 @@ class EventSession extends ChangeNotifier {
       inkId: null,
       iconId: null,
       repeat: RepeatRule.of(series),
+      reminder: series.reminder,
     );
   }
 
@@ -220,11 +226,13 @@ class EventSession extends ChangeNotifier {
   String? inkId;
   String? iconId;
   RepeatRule repeat;
+  Reminder reminder;
   bool saving = false;
 
   final DateTime _initialStart;
   final int _initialDuration;
   final RepeatRule _initialRepeat;
+  final Reminder _initialReminder;
   final String _initialTitle;
   final int? _initialLocation;
 
@@ -241,6 +249,12 @@ class EventSession extends ChangeNotifier {
   /// One time of a routine, opened from the grid.
   bool get isOccurrence => ticket?.fromRegistry ?? false;
 
+  /// Started from the routines list's New, not from the grid.
+  bool newRoutine = false;
+
+  /// Repeating belongs to routines; a one-off event never offers it.
+  bool get offersRepeat => isRoutine || isOccurrence || newRoutine;
+
   /// Routines cannot become one-offs from the form; they are deleted instead.
   bool get canBeOneOff => series == null;
 
@@ -255,17 +269,20 @@ class EventSession extends ChangeNotifier {
       duration != _initialDuration ||
       locationId != _initialLocation;
 
+  /// A routine's repeat and reminder belong to every time; changing either on
+  /// one occurrence changes the routine.
+  bool get _routineRuleChanged => repeat != _initialRepeat || reminder != _initialReminder;
+
   /// An occurrence edit that could mean this time or every time.
-  bool get needsScope =>
-      isOccurrence && repeat == _initialRepeat && _routineFieldsChanged;
+  bool get needsScope => isOccurrence && !_routineRuleChanged && _routineFieldsChanged;
 
   DateTime get endsAt => startsAt.add(Duration(minutes: duration));
 
   String? get _note => note.trim().isEmpty ? null : note.trim();
 
   /// Write the draft. Occurrences go through [scope]: this time writes an
-  /// override, all rewrites the routine. A changed repeat rule always means
-  /// the routine.
+  /// override, all rewrites the routine. A changed repeat rule or reminder
+  /// always means the routine.
   Future<void> save({EditScope? scope}) async {
     if (!canSave) return;
     saving = true;
@@ -281,7 +298,7 @@ class EventSession extends ChangeNotifier {
       }
 
       if (ticket != null && isOccurrence) {
-        final everyTime = repeat != _initialRepeat || scope == EditScope.all;
+        final everyTime = _routineRuleChanged || scope == EditScope.all;
         if (everyTime && series != null) {
           await controller.updateSeries(_seriesDraft(name, from: ticket));
           if (ticket.overridden) await controller.clearOverride(ticket);
@@ -324,6 +341,7 @@ class EventSession extends ChangeNotifier {
             clearInk: inkId == null,
             iconId: iconId,
             clearIcon: iconId == null,
+            reminder: reminder,
           ),
         );
         return;
@@ -342,6 +360,7 @@ class EventSession extends ChangeNotifier {
         note: _note,
         inkId: inkId,
         iconId: iconId,
+        reminder: reminder,
       );
     } finally {
       saving = false;
@@ -378,6 +397,7 @@ class EventSession extends ChangeNotifier {
       startsOn: startsOn,
       endsOn: rule.endsOn,
       active: existing?.active ?? true,
+      reminder: reminder,
       createdAt: existing?.createdAt ?? DateTime.now(),
     );
   }
@@ -418,6 +438,7 @@ class EventSession extends ChangeNotifier {
         note: block.note,
         inkId: block.inkId,
         iconId: block.iconId,
+        reminder: block.reminder,
       ),
     );
   }
@@ -428,6 +449,9 @@ class EventSession extends ChangeNotifier {
     await controller.clearOverride(ticket);
     _snack('Back to the routine');
   }
+
+  /// The routine and every time of it, moved ones included.
+  bool get canDeleteRoutine => series?.id != null;
 
   Future<void> deleteRoutine() async {
     final id = series?.id;

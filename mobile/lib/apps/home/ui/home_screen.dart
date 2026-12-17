@@ -4,12 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutty_solar_icons/solar_icons_flutter.dart';
 import 'package:intl/intl.dart';
 
-import 'package:shopping_list/apps/calendar/data/models/ticket.dart';
-import 'package:shopping_list/apps/calendar/state/providers.dart';
+import 'package:shopping_list/apps/groceries/groceries_app.dart';
 import 'package:shopping_list/apps/groceries/state/providers.dart';
 import 'package:shopping_list/apps/gym/gym_app.dart';
 import 'package:shopping_list/apps/gym/ui/record_set_screen.dart';
+import 'package:shopping_list/apps/home/data/portrait_store.dart';
 import 'package:shopping_list/apps/home/ui/home_palette.dart';
+import 'package:shopping_list/apps/home/ui/upcoming_card.dart';
 import 'package:shopping_list/core/design/widgets/night_plate.dart';
 import 'package:shopping_list/apps/receipts/receipts_app.dart';
 import 'package:shopping_list/apps/receipts/state/providers.dart';
@@ -34,21 +35,23 @@ final todaySpendProvider = FutureProvider<({int total, int count})>((ref) async 
   );
 });
 
-/// The black home. Money and the next thing to be at, then the three actions
-/// that should not take a search.
+/// The black home, as a bento: what is next on the calendar beside the two
+/// things done most often, then money beside the receipt camera — the one
+/// lit tile, where the thumb already is.
 class HomeView extends ConsumerWidget {
   const HomeView({super.key, this.onOpen});
 
   /// Shell index of an app. Null when this view is not inside the shell.
   final ValueChanged<int>? onOpen;
 
+  static const double gap = 10;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final spend = ref.watch(todaySpendProvider);
-    final tickets = ref.watch(todayTicketsProvider);
     final list = ref.watch(activeListProvider);
-    final upcoming = _upcoming(tickets.valueOrNull ?? const []);
     final leftToBuy = list.valueOrNull?.items.where((item) => !item.isPicked).length;
+    final tall = (MediaQuery.sizeOf(context).height * 0.5).clamp(300.0, 480.0);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
@@ -66,69 +69,75 @@ class HomeView extends ConsumerWidget {
               const _Header(),
               const SizedBox(height: Space.xl),
               SizedBox(
-                height: 188,
+                height: tall,
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
-                      flex: 8,
-                      child: _SpendTile(
-                        spend: spend,
-                        onTap: () => onOpen?.call(1),
-                      ),
+                      flex: 2,
+                      child: UpcomingCard(onTap: () => onOpen?.call(2)),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: gap),
                     Expanded(
-                      flex: 5,
-                      child: _NextTile(
-                        tickets: upcoming,
-                        loading: tickets.isLoading,
-                        onTap: () => onOpen?.call(2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: _ActionTile(
+                              icon: SolarIcons.DumbbellLargeMinimalistic,
+                              accent: const GymApp().ink.dark,
+                              title: 'Record a set',
+                              detail: 'Log what you lifted.',
+                              onTap: () => openMiniApp(
+                                context,
+                                const GymApp(),
+                                initialScreen: (_) => const RecordSetScreen(),
+                                fullscreenDialog: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: gap),
+                          Expanded(
+                            child: _ActionTile(
+                              icon: SolarIcons.Bag,
+                              accent: const GroceriesApp().ink.dark,
+                              title: 'Add an item',
+                              detail: leftToBuy == null
+                                  ? 'Onto the grocery list.'
+                                  : leftToBuy == 0
+                                      ? 'The list is clear.'
+                                      : '$leftToBuy still to buy.',
+                              onTap: () => _addGrocery(context, ref),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: gap),
               SizedBox(
-                height: 112,
+                height: 128,
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
-                      child: _ActionTile(
-                        icon: SolarIcons.Dumbbell,
-                        title: 'Record a set',
-                        detail: 'Stamp the load you just did.',
+                      flex: 2,
+                      child: _SpendTile(spend: spend, onTap: () => onOpen?.call(1)),
+                    ),
+                    const SizedBox(width: gap),
+                    Expanded(
+                      child: _ReceiptTile(
                         onTap: () => openMiniApp(
                           context,
-                          const GymApp(),
-                          initialScreen: (_) => const RecordSetScreen(),
+                          const ReceiptsApp(),
+                          initialScreen: (_) => const ExpenseSheet(),
                           fullscreenDialog: true,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _ActionTile(
-                        icon: SolarIcons.Bag,
-                        title: 'Add an item',
-                        detail: leftToBuy == null
-                            ? 'Onto the grocery list.'
-                            : leftToBuy == 0
-                                ? 'The list is clear.'
-                                : '$leftToBuy still to buy.',
-                        onTap: () => _addGrocery(context, ref),
-                      ),
-                    ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              _ReceiptButton(
-                onTap: () => openMiniApp(
-                  context,
-                  const ReceiptsApp(),
-                  initialScreen: (_) => const ExpenseSheet(),
-                  fullscreenDialog: true,
                 ),
               ),
             ],
@@ -137,16 +146,6 @@ class HomeView extends ConsumerWidget {
       ),
     );
   }
-}
-
-List<Ticket> _upcoming(List<Ticket> tickets) {
-  final now = DateTime.now();
-  final coming = [
-    for (final ticket in tickets)
-      if (!ticket.endsAt.isBefore(now)) ticket,
-  ]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
-  if (coming.length <= 2) return coming;
-  return coming.sublist(0, 2);
 }
 
 Future<void> _addGrocery(BuildContext context, WidgetRef ref) async {
@@ -169,12 +168,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        GestureDetector(
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
-          ),
-          child: const _Portrait(size: _mark),
-        ),
+        const _Portrait(size: _mark),
         const SizedBox(width: Space.md),
         const Expanded(child: _Nameplate()),
         const SizedBox(width: Space.sm),
@@ -186,32 +180,44 @@ class _Header extends StatelessWidget {
         ),
         const SizedBox(width: Space.sm),
         NightPlate(
-          icon: SolarIcons.Magnifer,
+          icon: SolarIcons.Settings,
           size: _mark,
-          label: 'Search',
-          onTap: () {},
+          label: 'Settings',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
+          ),
         ),
       ],
     );
   }
 }
 
-class _Portrait extends StatelessWidget {
+class _Portrait extends ConsumerWidget {
   const _Portrait({required this.size});
 
   final double size;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final portrait = ref.watch(portraitProvider).valueOrNull;
+
     return ClipOval(
       child: SizedBox(
         width: size,
         height: size,
-        child: Image.asset(
-          'assets/home/profile.jpg',
-          fit: BoxFit.cover,
-          alignment: const Alignment(0, -0.62),
-        ),
+        child: portrait == null
+            ? const ColoredBox(
+                color: HomePalette.tile,
+                child: Center(
+                  child: SolarIcon(
+                    SolarIcons.User,
+                    weight: SolarIconWeight.linear,
+                    color: HomePalette.mist,
+                    size: 20,
+                  ),
+                ),
+              )
+            : Image.file(portrait, fit: BoxFit.cover),
       ),
     );
   }
@@ -220,18 +226,26 @@ class _Portrait extends StatelessWidget {
 class _Nameplate extends StatelessWidget {
   const _Nameplate();
 
+  static String _greeting(int hour) {
+    if (hour >= 5 && hour < 12) return 'Good morning';
+    if (hour >= 12 && hour < 17) return 'Good afternoon';
+    if (hour >= 17 && hour < 22) return 'Good evening';
+    return 'Good night';
+  }
+
   @override
   Widget build(BuildContext context) {
-    return const Column(
+    final now = DateTime.now();
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'good morning',
+          '${_greeting(now.hour)}  ·  ${DateFormat('EEE d MMM').format(now)}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
+          style: const TextStyle(
             fontFamily: Fonts.body,
-            fontSize: 14,
+            fontSize: 13,
             height: 1,
             letterSpacing: 0.1,
             fontWeight: FontWeight.w500,
@@ -239,8 +253,8 @@ class _Nameplate extends StatelessWidget {
             color: HomePalette.mist,
           ),
         ),
-        SizedBox(height: 2),
-        Text(
+        const SizedBox(height: 4),
+        const Text(
           'Amir Waisblay',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -275,110 +289,64 @@ class _SpendTile extends StatelessWidget {
     final detail = data == null
         ? 'Today’s slips'
         : data.count == 0
-            ? 'Nothing spent today'
+            ? 'Nothing spent yet.'
             : data.count == 1
-                ? '1 slip today'
-                : '${data.count} slips today';
+                ? 'On 1 slip.'
+                : 'On ${data.count} slips.';
 
     return _Tile(
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('TODAY', style: _eyebrow),
+          const Row(
+            children: [
+              Expanded(child: Text('SPENT TODAY', style: _eyebrow)),
+              SolarIcon(
+                SolarIcons.ArrowRightUp,
+                weight: SolarIconWeight.linear,
+                color: HomePalette.mist,
+                size: 16,
+              ),
+            ],
+          ),
           const Spacer(),
-          Text(
-            amount,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontFamily: Fonts.mono,
-              fontSize: 28,
-              height: 1,
-              letterSpacing: -0.8,
-              fontWeight: FontWeight.w700,
-              color: HomePalette.bone,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              amount,
+              maxLines: 1,
+              style: const TextStyle(
+                fontFamily: Fonts.mono,
+                fontSize: 30,
+                height: 1,
+                letterSpacing: -1,
+                fontWeight: FontWeight.w700,
+                color: HomePalette.bone,
+              ),
             ),
           ),
-          const SizedBox(height: 8),
-          Text(detail, style: _detail),
+          const SizedBox(height: 6),
+          Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: _detail),
         ],
       ),
     );
   }
 }
 
-class _NextTile extends StatelessWidget {
-  const _NextTile({
-    required this.tickets,
-    required this.loading,
-    required this.onTap,
-  });
-
-  final List<Ticket> tickets;
-  final bool loading;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final clock = DateFormat('HH:mm');
-
-    return _Tile(
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('NEXT', style: _eyebrow),
-          const Spacer(),
-          if (loading && tickets.isEmpty)
-            const Text('…', style: _detail)
-          else if (tickets.isEmpty)
-            const Text(
-              'Nothing else today.',
-              style: _detail,
-            )
-          else
-            for (final ticket in tickets) ...[
-              Text(
-                clock.format(ticket.startsAt),
-                style: const TextStyle(
-                  fontFamily: Fonts.mono,
-                  fontSize: 13,
-                  height: 1,
-                  color: HomePalette.mist,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                ticket.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontFamily: Fonts.body,
-                  fontSize: 15,
-                  height: 1.15,
-                  fontWeight: FontWeight.w600,
-                  fontVariations: [FontVariation('wght', 600)],
-                  color: HomePalette.bone,
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-        ],
-      ),
-    );
-  }
-}
-
+/// One thing done often enough to sit on the home, in its app's ink.
 class _ActionTile extends StatelessWidget {
   const _ActionTile({
     required this.icon,
+    required this.accent,
     required this.title,
     required this.detail,
     required this.onTap,
   });
 
   final SolarIconData icon;
+  final Color accent;
   final String title;
   final String detail;
   final VoidCallback onTap;
@@ -390,32 +358,71 @@ class _ActionTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SolarIcon(
-            icon,
-            weight: SolarIconWeight.linear,
-            color: HomePalette.bone,
-            size: 22,
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: accent.withValues(alpha: 0.16),
+            ),
+            alignment: Alignment.center,
+            child: SolarIcon(icon, weight: SolarIconWeight.linear, color: accent, size: 20),
           ),
           const Spacer(),
           Text(
             title,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontFamily: Fonts.body,
               fontSize: 15,
-              height: 1.1,
+              height: 1.15,
               fontWeight: FontWeight.w600,
               fontVariations: [FontVariation('wght', 600)],
               color: HomePalette.bone,
             ),
           ),
           const SizedBox(height: 4),
+          Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: _detail),
+        ],
+      ),
+    );
+  }
+}
+
+/// The one lit tile.
+class _ReceiptTile extends StatelessWidget {
+  const _ReceiptTile({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Tile(
+      onTap: onTap,
+      color: HomePalette.bone,
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SolarIcon(
+            SolarIcons.Camera,
+            weight: SolarIconWeight.linear,
+            color: HomePalette.ink,
+            size: 24,
+          ),
+          Spacer(),
           Text(
-            detail,
-            maxLines: 1,
+            'Record a receipt',
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: _detail,
+            style: TextStyle(
+              fontFamily: Fonts.body,
+              fontSize: 15,
+              height: 1.15,
+              fontWeight: FontWeight.w700,
+              fontVariations: [FontVariation('wght', 700)],
+              color: HomePalette.ink,
+            ),
           ),
         ],
       ),
@@ -423,54 +430,23 @@ class _ActionTile extends StatelessWidget {
   }
 }
 
-class _ReceiptButton extends StatelessWidget {
-  const _ReceiptButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 54,
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: onTap,
-        style: FilledButton.styleFrom(
-          backgroundColor: HomePalette.bone,
-          foregroundColor: HomePalette.ink,
-          elevation: 0,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(14)),
-          ),
-        ),
-        icon: const SolarIcon(
-          SolarIcons.Camera,
-          weight: SolarIconWeight.linear,
-          color: HomePalette.ink,
-          size: 18,
-        ),
-        label: const Text('Record a receipt'),
-      ),
-    );
-  }
-}
-
 class _Tile extends StatelessWidget {
-  const _Tile({required this.onTap, required this.child});
+  const _Tile({required this.onTap, required this.child, this.color = HomePalette.tile});
 
   final VoidCallback onTap;
   final Widget child;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: HomePalette.tile,
-      borderRadius: BorderRadius.circular(18),
+      color: color,
+      borderRadius: BorderRadius.circular(22),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(Space.lg - 2),
+          padding: const EdgeInsets.all(14),
           child: child,
         ),
       ),

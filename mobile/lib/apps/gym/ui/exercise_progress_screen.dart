@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutty_solar_icons/solar_icons_flutter.dart';
 import 'package:intl/intl.dart';
 
+import 'package:shopping_list/apps/gym/data/effort.dart';
 import 'package:shopping_list/apps/gym/data/models/progress.dart';
 import 'package:shopping_list/apps/gym/state/providers.dart';
 import 'package:shopping_list/apps/gym/ui/day_pass_screen.dart';
@@ -89,6 +90,13 @@ class _ExerciseProgressScreenState
                     _bestCaption(widget.item, byReps),
                 style: Type.caption.copyWith(color: palette.carbon),
               ),
+              if (_effortLine(marks, selected) != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  _effortLine(marks, selected)!,
+                  style: Type.caption.copyWith(color: palette.print),
+                ),
+              ],
               const SizedBox(height: Space.lg),
               Text(
                 'WORKOUTS',
@@ -133,6 +141,21 @@ class _ExerciseProgressScreenState
       return 'Best ${Load.format(item.bestWeightG!)}';
     }
     return 'First workout of this movement.';
+  }
+
+  static String? _effortLine(List<WorkoutMark> marks, int selected) {
+    if (selected <= 0) return null;
+    final verdict = Effort.compare(
+      SessionScore(
+        raw: marks[selected - 1].rawScore,
+        actual: marks[selected - 1].actualScore,
+      ),
+      SessionScore(
+        raw: marks[selected].rawScore,
+        actual: marks[selected].actualScore,
+      ),
+    );
+    return verdict?.line;
   }
 
   static String? _deltaSinceLast(List<WorkoutMark> marks, int selected) {

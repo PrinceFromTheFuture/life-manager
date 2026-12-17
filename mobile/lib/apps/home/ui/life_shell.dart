@@ -8,6 +8,7 @@ import 'package:shopping_list/apps/home/ui/home_nav.dart';
 import 'package:shopping_list/apps/home/ui/home_palette.dart';
 import 'package:shopping_list/apps/home/ui/home_screen.dart';
 import 'package:shopping_list/apps/receipts/receipts_app.dart';
+import 'package:shopping_list/core/app/app_launch.dart';
 import 'package:shopping_list/core/app/mini_app.dart';
 import 'package:shopping_list/core/app/mini_app_host.dart';
 import 'package:shopping_list/core/design/widgets/app_icon.dart';
@@ -51,9 +52,30 @@ class _LifeShellState extends State<LifeShell> {
   var _index = 0;
 
   @override
+  void initState() {
+    super.initState();
+    AppLaunch.asks.addListener(_onLaunch);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onLaunch());
+  }
+
+  @override
   void dispose() {
+    AppLaunch.asks.removeListener(_onLaunch);
     _pages.dispose();
     super.dispose();
+  }
+
+  void _onLaunch() {
+    if (!mounted) return;
+    final app = AppLaunch.take();
+    if (app == null) return;
+    final index = _destinations.indexWhere((d) => d.app?.id == app);
+    if (index < 0) return;
+    if (!_pages.hasClients) {
+      setState(() => _index = index);
+      return;
+    }
+    _go(index);
   }
 
   void _go(int index) {

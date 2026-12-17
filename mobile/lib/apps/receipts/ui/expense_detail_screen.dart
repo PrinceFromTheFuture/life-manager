@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutty_solar_icons/solar_icons_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'package:shopping_list/apps/receipts/data/finance/installment_plan.dart';
@@ -14,6 +14,7 @@ import 'package:shopping_list/apps/receipts/ui/expense_sheet.dart';
 import 'package:shopping_list/apps/receipts/ui/place_map.dart';
 import 'package:shopping_list/apps/receipts/ui/widgets/category_stamp.dart';
 import 'package:shopping_list/core/design/paper_snack.dart';
+import 'package:shopping_list/core/media/pick_photo.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
 import 'package:shopping_list/core/util/money.dart';
@@ -331,19 +332,18 @@ class NoReceipt extends ConsumerStatefulWidget {
 class _NoReceiptState extends ConsumerState<NoReceipt> {
   bool _busy = false;
 
-  Future<void> _attach(ImageSource source) async {
+  Future<void> _attach() async {
     setState(() => _busy = true);
     try {
-      final picked = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 2000,
-        imageQuality: 85,
-      );
-      if (picked == null) return;
+      final path = await pickPhoto(context);
+      if (path == null) return;
       await ref.read(expensesProvider.notifier).edit(
             widget.expense,
-            receiptSourcePath: picked.path,
+            receiptSourcePath: path,
           );
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      showPaperSnack(context, message: "Couldn't open the photo chooser. ($e)");
     } on Exception catch (e) {
       if (!mounted) return;
       showPaperSnack(context, message: "Couldn't attach that photo. ($e)");
@@ -369,9 +369,9 @@ class _NoReceiptState extends ConsumerState<NoReceipt> {
         ),
         const SizedBox(height: Space.md),
         OutlinedButton.icon(
-          onPressed: _busy ? null : () => _attach(ImageSource.camera),
+          onPressed: _busy ? null : _attach,
           icon: const SolarIcon(SolarIcons.CameraMinimalistic, size: 18),
-          label: const Text('Photograph it'),
+          label: const Text('Add a receipt'),
         ),
       ],
     );

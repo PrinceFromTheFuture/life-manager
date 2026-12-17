@@ -471,5 +471,17 @@ const ModuleMigrations receiptsMigrations = ModuleMigrations(
         ''',
       ],
     ),
+
+    // Real totals deduct credit charges that have not settled yet. Nominal
+    // leaves them off the balance, which is how the page used to read.
+    Migration(
+      version: 10,
+      statements: [
+        '''
+        ALTER TABLE account_view_state
+        ADD COLUMN real_balances INTEGER NOT NULL DEFAULT 0
+        ''',
+      ],
+    ),
   ],
 );

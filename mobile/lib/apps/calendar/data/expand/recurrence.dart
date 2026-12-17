@@ -107,6 +107,7 @@ abstract final class Recurrence {
           inkId: block.inkId,
           iconId: block.iconId,
           blockId: block.id,
+          reminder: block.reminder,
         ),
       );
     }
@@ -161,6 +162,7 @@ abstract final class Recurrence {
       iconId: moved ? override?.iconId : null,
       seriesId: series.id,
       overridden: moved,
+      reminder: series.reminder,
     );
   }
 

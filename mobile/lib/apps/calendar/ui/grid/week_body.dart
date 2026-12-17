@@ -7,13 +7,12 @@ import 'package:shopping_list/apps/calendar/ui/grid/day_column.dart';
 import 'package:shopping_list/apps/calendar/ui/grid/day_snap_physics.dart';
 import 'package:shopping_list/apps/calendar/ui/grid/grid_metrics.dart';
 import 'package:shopping_list/apps/calendar/ui/night.dart';
-import 'package:shopping_list/core/design/theme.dart';
 
-/// One week of columns under their pinned headers.
+/// One week of columns.
 ///
 /// The body is a horizontal scroller around a vertical one, both locked to
-/// their axis. The headers are not a third scroll view: they are translated
-/// by the horizontal offset in the same frame, so they can never drift.
+/// their axis. The days are named by the week strip above, whose lens follows
+/// this scroller.
 class WeekBody extends StatefulWidget {
   const WeekBody({
     super.key,
@@ -81,43 +80,12 @@ class WeekBodyState extends State<WeekBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: GridMetrics.header,
-          child: ClipRect(
-            child: AnimatedBuilder(
-              animation: horizontal,
-              builder: (context, child) => Transform.translate(
-                offset: Offset(-h, 0),
-                child: child,
-              ),
-              child: OverflowBox(
-                alignment: Alignment.centerLeft,
-                minWidth: columns.content,
-                maxWidth: columns.content,
-                child: Row(
-                  children: [
-                    for (final day in days)
-                      _ColumnHeader(
-                        day: day,
-                        width: columns.width,
-                        now: widget.now,
-                        compact: compact,
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
         const ColoredBox(color: Night.line, child: SizedBox(height: 1)),
         Expanded(
           child: SingleChildScrollView(
             controller: horizontal,
             scrollDirection: Axis.horizontal,
-            physics: DaySnapPhysics(
-              columnWidth: columns.width,
-              gate: widget.gate,
-            ),
+            physics: DaySnapPhysics(gate: widget.gate),
             child: SizedBox(
               width: columns.content,
               child: SingleChildScrollView(
@@ -149,65 +117,6 @@ class WeekBodyState extends State<WeekBody> {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ColumnHeader extends StatelessWidget {
-  const _ColumnHeader({
-    required this.day,
-    required this.width,
-    required this.now,
-    required this.compact,
-  });
-
-  static const _names = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-
-  final DateTime day;
-  final double width;
-  final DateTime now;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final today = Days.isSameDay(day, now);
-    final past = day.isBefore(Days.startOfDay(now));
-    final name = _names[day.weekday % 7];
-    final tone = today ? Night.bone : (past ? Night.mist.withValues(alpha: 0.7) : Night.mist);
-
-    return SizedBox(
-      width: width,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            compact ? name.substring(0, 1) : name,
-            style: Type.eyebrow.copyWith(
-              color: tone,
-              fontSize: 10,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Container(
-            width: compact ? 24 : 30,
-            height: compact ? 24 : 30,
-            alignment: Alignment.center,
-            decoration: today
-                ? const BoxDecoration(color: Night.bone, shape: BoxShape.circle)
-                : null,
-            child: Text(
-              '${day.day}',
-              style: Type.display.copyWith(
-                fontSize: compact ? 14 : 18,
-                height: 1,
-                letterSpacing: -0.3,
-                color: today ? Night.ink : (past ? Night.mist : Night.bone),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

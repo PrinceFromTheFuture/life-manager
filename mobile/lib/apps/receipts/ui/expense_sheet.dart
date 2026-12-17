@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutty_solar_icons/solar_icons_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'package:shopping_list/apps/receipts/data/finance/installment_plan.dart';
@@ -14,11 +14,13 @@ import 'package:shopping_list/apps/receipts/data/models/expense_category.dart';
 import 'package:shopping_list/apps/receipts/data/models/recurring_rule.dart';
 import 'package:shopping_list/apps/receipts/data/ocr/receipt_scanner.dart';
 import 'package:shopping_list/apps/receipts/state/providers.dart';
+import 'package:shopping_list/apps/receipts/ui/expense_detail_screen.dart';
 import 'package:shopping_list/apps/receipts/ui/ledger_plate.dart';
 import 'package:shopping_list/apps/receipts/ui/print_slip.dart';
 import 'package:shopping_list/apps/receipts/ui/register_keypad.dart';
 import 'package:shopping_list/apps/receipts/ui/widgets/category_stamp.dart';
 import 'package:shopping_list/core/design/paper_snack.dart';
+import 'package:shopping_list/core/media/pick_photo.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
 import 'package:shopping_list/core/settings/api_keys.dart';
@@ -31,11 +33,10 @@ import 'package:shopping_list/core/design/widgets/night_plate.dart';
 /// outside the shop, and you are holding a paper receipt. Everything here
 /// serves getting that into the app in seconds.
 ///
-/// Because a receipt is mandatory, the camera **opens immediately** rather than
-/// sitting behind a photo field halfway down a form. Cancelling the camera
-/// lands on the capture screen with both options still offered, so nothing is
-/// lost by not wanting the camera — but the common path is: open, snap, confirm
-/// the amount, save.
+/// Because a receipt is mandatory, the system photo chooser opens immediately
+/// so you can take a picture or pick one from the library. Cancelling it
+/// lands on the capture screen, and the same chooser is one tap away. The
+/// common path is: open, snap, confirm the amount, save.
 class ExpenseSheet extends ConsumerStatefulWidget {
   const ExpenseSheet({super.key, this.existing, this.fromRule});
 
@@ -177,7 +178,7 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
       // after the picker closes — otherwise the two permission dialogs stack
       // and the first-run path looks broken.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _capture(ImageSource.camera);
+        _capture();
       });
       unawaited(_preselectMethod());
     }
@@ -220,27 +221,25 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
 
   // ------------------------------------------------------------------ input
 
-  Future<void> _capture(ImageSource source) async {
+  Future<void> _capture() async {
     setState(() => _busy = true);
 
     try {
-      final picked = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 2000,
-        imageQuality: 85,
+      final path = await pickPhoto(context);
+      if (!mounted || path == null) return;
+      setState(() => _receiptSourcePath = path);
+      if (!_locationSettled) unawaited(_fillLocation());
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      showPaperSnack(
+        context,
+        message: "Couldn't open the photo chooser. ($e)",
       );
-      if (picked != null) {
-        setState(() => _receiptSourcePath = picked.path);
-        if (!_locationSettled) unawaited(_fillLocation());
-      }
     } on Exception catch (e) {
       if (!mounted) return;
       showPaperSnack(
         context,
-        message: source == ImageSource.camera
-            ? "Couldn't open the camera. Check camera access in Settings, "
-                'or choose a photo instead.'
-            : "Couldn't load that photo. Try another one. ($e)",
+        message: "Couldn't load that photo. Try another one. ($e)",
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -375,6 +374,7 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
     final location = _locationController.text.trim();
     final note = _noteController.text.trim();
 
+    Expense? created;
     try {
       if (_isEditing) {
         await controller.edit(
@@ -399,7 +399,7 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
         );
       } else {
         final now = DateTime.now();
-        await controller.add(
+        created = await controller.add(
           receiptSourcePath: _receiptSourcePath!,
           draft: Expense(
             occurredAt: _occurredAt,
@@ -443,11 +443,25 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
         );
       }
 
+      final recordedId = created?.id;
+      if (recordedId != null) {
+        final record = MaterialPageRoute<void>(
+          builder: (_) => ExpenseDetailScreen(expenseId: recordedId),
+        );
+        if (navigator.canPop()) {
+          navigator.pop();
+          await navigator.push(record);
+        } else {
+          navigator.pushReplacement(record);
+        }
+        return;
+      }
+
+      if (!mounted) return;
       navigator.pop();
       showPaperSnack(
         context,
-        message:
-            _isEditing ? 'Expense updated' : 'Saved · ${Money.format(amount)}',
+        message: 'Expense updated',
       );
     } on Exception catch (e) {
       if (!mounted) return;
@@ -548,8 +562,7 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
     if (!hasReceipt) {
       body = _CaptureStage(
         busy: _busy,
-        onCamera: () => _capture(ImageSource.camera),
-        onGallery: () => _capture(ImageSource.gallery),
+        onAdd: _capture,
       );
     } else if (offerScan && keysLoading) {
       body = const Center(child: CircularProgressIndicator());
@@ -755,8 +768,7 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
               _ReceiptStrip(
                 sourcePath: _receiptSourcePath,
                 existing: widget.existing,
-                onRetake: () => _capture(ImageSource.camera),
-                onChoosePhoto: () => _capture(ImageSource.gallery),
+                onChange: _capture,
               ),
             ],
           ),
@@ -799,13 +811,11 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
 class _CaptureStage extends StatelessWidget {
   const _CaptureStage({
     required this.busy,
-    required this.onCamera,
-    required this.onGallery,
+    required this.onAdd,
   });
 
   final bool busy;
-  final VoidCallback onCamera;
-  final VoidCallback onGallery;
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -830,17 +840,9 @@ class _CaptureStage extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: busy ? null : onCamera,
+              onPressed: busy ? null : onAdd,
               icon: const SolarIcon(SolarIcons.CameraMinimalistic, size: 20),
-              label: const Text('Photograph the receipt'),
-            ),
-          ),
-          const SizedBox(height: Space.md),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              onPressed: busy ? null : onGallery,
-              child: const Text('Choose a photo'),
+              label: const Text('Add the receipt'),
             ),
           ),
         ],
@@ -1281,14 +1283,12 @@ class _ReceiptStrip extends ConsumerWidget {
   const _ReceiptStrip({
     required this.sourcePath,
     required this.existing,
-    required this.onRetake,
-    required this.onChoosePhoto,
+    required this.onChange,
   });
 
   final String? sourcePath;
   final Expense? existing;
-  final VoidCallback onRetake;
-  final VoidCallback onChoosePhoto;
+  final VoidCallback onChange;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1312,9 +1312,9 @@ class _ReceiptStrip extends ConsumerWidget {
           ),
           const SizedBox(height: Space.sm),
           OutlinedButton.icon(
-            onPressed: onRetake,
+            onPressed: onChange,
             icon: const SolarIcon(SolarIcons.CameraMinimalistic, size: 18),
-            label: const Text('Photograph it'),
+            label: const Text('Add a receipt'),
           ),
         ],
       );
@@ -1360,24 +1360,14 @@ class _ReceiptStrip extends ConsumerWidget {
               ),
               const SizedBox(height: Space.xs),
               TextButton(
-                onPressed: onRetake,
+                onPressed: onChange,
                 style: TextButton.styleFrom(
                   minimumSize: Size.zero,
                   padding: const EdgeInsets.symmetric(vertical: Space.xs),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   alignment: Alignment.centerLeft,
                 ),
-                child: const Text('Retake'),
-              ),
-              TextButton(
-                onPressed: onChoosePhoto,
-                style: TextButton.styleFrom(
-                  minimumSize: Size.zero,
-                  padding: const EdgeInsets.symmetric(vertical: Space.xs),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  alignment: Alignment.centerLeft,
-                ),
-                child: const Text('Choose a photo'),
+                child: const Text('Change photo'),
               ),
             ],
           ),

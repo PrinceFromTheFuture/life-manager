@@ -9,7 +9,7 @@ import 'package:shopping_list/apps/receipts/state/providers.dart';
 import 'package:shopping_list/apps/receipts/ui/expense_detail_screen.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
-import 'package:shopping_list/core/design/widgets/inset_drawer.dart';
+import 'package:shopping_list/core/design/widgets/multi_view_drawer.dart';
 import 'package:shopping_list/core/util/money.dart';
 
 /// The charges on a credit card that have not left the account yet.
@@ -17,9 +17,12 @@ Future<void> openCycleQueueDrawer(
   BuildContext context, {
   required PaymentMethod method,
 }) {
-  return showInsetDrawer<void>(
+  return showMultiViewDrawer<void>(
     context: context,
-    primary: (_) => _CycleQueueDrawer(method: method),
+    initial: 'queue',
+    views: {
+      'queue': DrawerView(builder: (_) => _CycleQueueDrawer(method: method)),
+    },
   );
 }
 
@@ -43,54 +46,71 @@ class _CycleQueueDrawer extends ConsumerWidget {
       to: cycle.end,
     )));
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, 0),
-      child: charges.when(
-        loading: () => const Padding(
-          padding: EdgeInsets.all(Space.xl),
-          child: Center(child: CircularProgressIndicator()),
-        ),
-        error: (e, _) => Text('$e', style: Type.caption.copyWith(color: palette.faded)),
-        data: (items) {
+    return charges.when(
+      loading: () => const Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DrawerViewHeader(title: 'This cycle'),
+          Padding(
+            padding: EdgeInsets.all(Space.xl),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
+      ),
+      error: (e, _) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const DrawerViewHeader(title: 'This cycle'),
+          Padding(
+            padding: const EdgeInsets.all(Space.lg),
+            child: Text('$e', style: Type.caption.copyWith(color: palette.faded)),
+          ),
+        ],
+      ),
+      data: (items) {
           final total = items.fold<int>(0, (sum, e) => sum + e.amountMinor);
+          final waiting = items.isEmpty
+              ? 'Nothing waiting to settle.'
+              : '${Money.format(total)} waiting · settles ${DateFormat('d MMM').format(cycle.settlesOn)}';
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                method.label,
-                style: Type.display.copyWith(fontSize: 22, color: palette.print),
-              ),
-              const SizedBox(height: Space.xs),
-              Text(
-                items.isEmpty
-                    ? 'Nothing waiting to settle.'
-                    : '${Money.format(total)} waiting · settles ${DateFormat('d MMM').format(cycle.settlesOn)}',
-                style: Type.caption.copyWith(color: palette.faded),
-              ),
-              const SizedBox(height: Space.lg),
-              if (items.isEmpty)
-                Text(
-                  'Charges this cycle land here until the statement day, then '
-                  'they leave the account in one line.',
-                  style: Type.body.copyWith(color: palette.faded),
-                )
-              else
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+              DrawerViewHeader(title: method.label),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.lg,
+                    0,
+                    Space.lg,
+                    Space.lg,
                   ),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: items.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
-                    itemBuilder: (context, i) => _ChargeRow(expense: items[i]),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        waiting,
+                        style: Type.caption.copyWith(color: palette.faded),
+                      ),
+                      const SizedBox(height: Space.lg),
+                      if (items.isEmpty)
+                        Text(
+                          'Charges this cycle land here until the statement day, '
+                          'then they leave the account in one line.',
+                          style: Type.body.copyWith(color: palette.faded),
+                        )
+                      else
+                        for (var i = 0; i < items.length; i++) ...[
+                          if (i > 0) const SizedBox(height: Space.sm),
+                          _ChargeRow(expense: items[i]),
+                        ],
+                    ],
                   ),
                 ),
+              ),
             ],
           );
-        },
-      ),
+      },
     );
   }
 }

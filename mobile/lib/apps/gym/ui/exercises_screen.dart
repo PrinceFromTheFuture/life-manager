@@ -4,6 +4,8 @@ import 'package:flutty_solar_icons/solar_icons_flutter.dart';
 
 import 'package:shopping_list/apps/gym/data/models/exercise.dart';
 import 'package:shopping_list/apps/gym/state/providers.dart';
+import 'package:shopping_list/apps/gym/ui/exercise_edit_screen.dart';
+import 'package:shopping_list/apps/gym/ui/muscle_figure.dart';
 import 'package:shopping_list/apps/home/ui/home_palette.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
@@ -95,46 +97,6 @@ class _ExerciseTile extends ConsumerWidget {
 
   final Exercise row;
 
-  Future<void> _rename(BuildContext context, WidgetRef ref) async {
-    final palette = context.thermal;
-    final controller = TextEditingController(text: row.name);
-
-    final name = await showDialog<String>(
-      context: context,
-      useRootNavigator: false,
-      builder: (context) => AlertDialog(
-        backgroundColor: palette.paper,
-        surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(18)),
-        ),
-        titleTextStyle:
-            Type.display.copyWith(fontSize: 20, color: palette.print),
-        title: const Text('Rename'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          style: Type.item.copyWith(color: palette.print),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-
-    if (name == null || name.isEmpty || name == row.name) return;
-    await ref.read(gymControllerProvider).renameExercise(row.id!, name);
-  }
-
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final gym = ref.read(gymControllerProvider);
     final usage = await gym.exerciseUsage(row.id!);
@@ -198,19 +160,31 @@ class _ExerciseTile extends ConsumerWidget {
           const SizedBox(width: Space.md),
           Expanded(
             child: InkWell(
-              onTap: () => _rename(context, ref),
+              onTap: () => ExerciseEditScreen.open(context, row),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: Space.xs),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Text(
-                      row.name,
-                      style: Type.item.copyWith(color: palette.print),
+                    MuscleFigure(
+                      primary: row.muscles,
+                      secondary: row.secondary,
+                      height: 44,
                     ),
-                    Text(
-                      row.onRack ? 'On the rack' : 'Off the rack',
-                      style: Type.caption.copyWith(color: palette.faded),
+                    const SizedBox(width: Space.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            row.name,
+                            style: Type.item.copyWith(color: palette.print),
+                          ),
+                          Text(
+                            row.kind.label,
+                            style: Type.caption.copyWith(color: palette.faded),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -260,8 +234,9 @@ class _AddRowState extends ConsumerState<_AddRow> {
   Future<void> _submit() async {
     final name = _controller.text.trim();
     if (name.isEmpty) return;
-    await ref.read(gymControllerProvider).addExercise(name);
+    final created = await ref.read(gymControllerProvider).addExercise(name);
     _controller.clear();
+    if (mounted) await ExerciseEditScreen.open(context, created);
     if (mounted) _focus.requestFocus();
   }
 

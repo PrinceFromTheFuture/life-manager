@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:shopping_list/apps/calendar/reminders/reminder_host.dart';
 import 'package:shopping_list/core/backup/auto_backup.dart';
 import 'package:shopping_list/core/design/ink_scope.dart';
 import 'package:shopping_list/core/design/paper_snack.dart';
@@ -19,8 +20,10 @@ class SpindleApp extends StatelessWidget {
       darkTheme: darkTheme,
       themeMode: ThemeMode.system,
       // Home is the dark shell. Each app keeps its own ink once you wipe into it.
-      home: AutoBackupHost(
-        child: InkScope(ink: shellInk, child: const LifeShell()),
+      home: ReminderHost(
+        child: AutoBackupHost(
+          child: InkScope(ink: shellInk, child: const LifeShell()),
+        ),
       ),
     );
   }

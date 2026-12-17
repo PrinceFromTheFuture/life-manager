@@ -111,6 +111,27 @@ class EventDetailView extends ConsumerWidget {
                                 ],
                               ),
                             ],
+                            if (ticket.reminder.isOn) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  const AppIcon(
+                                    SolarIcons.Bell,
+                                    size: 14,
+                                    color: Night.mist,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      ticket.reminder.describe(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Type.caption.copyWith(color: Night.mist),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -187,6 +208,15 @@ class EventDetailView extends ConsumerWidget {
                       drawer.close();
                       await session.restore();
                     },
+                  ),
+                ],
+                if (ticket.fromRegistry && session.canDeleteRoutine) ...[
+                  const SizedBox(height: Space.sm),
+                  DrawerSecondaryButton(
+                    label: 'Delete routine',
+                    icon: SolarIcons.TrashBinMinimalistic,
+                    color: Night.danger,
+                    onTap: () => drawer.push('deleteRoutine'),
                   ),
                 ],
               ],

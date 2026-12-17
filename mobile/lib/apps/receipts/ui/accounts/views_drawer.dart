@@ -9,98 +9,153 @@ import 'package:shopping_list/apps/receipts/data/models/account_view.dart';
 import 'package:shopping_list/apps/receipts/state/providers.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
-import 'package:shopping_list/core/design/widgets/inset_drawer.dart';
+import 'package:shopping_list/core/design/widgets/multi_view_drawer.dart';
 import 'package:shopping_list/core/util/money.dart';
 
 /// Pick a view, or make one. The page remembers whichever was used last.
 Future<void> openAccountViewsDrawer(BuildContext context) {
   final editing = ValueNotifier<AccountView?>(null);
-  return showInsetDrawer<void>(
+  return showMultiViewDrawer<void>(
     context: context,
-    primary: (_) => _ViewsList(
-      onEdit: (view, scope) {
-        editing.value = view;
-        scope.open('edit');
-      },
-    ),
+    initial: 'list',
     views: {
-      'edit': (_) => ValueListenableBuilder<AccountView?>(
-            valueListenable: editing,
-            builder: (context, view, _) => _ViewEditor(
-              initial: view ?? const AccountView(name: ''),
-            ),
+      'list': DrawerView(builder: (_) => _ViewsList(editing: editing)),
+      'edit': DrawerView(
+        builder: (_) => ValueListenableBuilder<AccountView?>(
+          valueListenable: editing,
+          builder: (context, view, _) => _ViewEditor(
+            initial: view ?? const AccountView(name: ''),
           ),
+        ),
+      ),
     },
   ).whenComplete(editing.dispose);
 }
 
 class _ViewsList extends ConsumerWidget {
-  const _ViewsList({required this.onEdit});
+  const _ViewsList({required this.editing});
 
-  final void Function(AccountView view, DrawerScope scope) onEdit;
+  final ValueNotifier<AccountView?> editing;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.thermal;
-    final scope = DrawerScope.of(context);
+    final drawer = MultiViewDrawer.of(context);
     final views = ref.watch(accountViewsProvider).valueOrNull ?? const [];
     final activeId = ref.watch(activeAccountViewIdProvider).valueOrNull;
-    final standings = ref.watch(accountStandingsProvider).valueOrNull ?? const [];
+    final real = ref.watch(realBalancesProvider).valueOrNull ?? false;
+    final standings =
+        ref.watch(accountStandingsProvider).valueOrNull ?? const [];
     final finance = ref.read(financeControllerProvider);
 
     int sumOf(AccountView? view) => standingsInView(
           standings,
           view,
           forHeadline: true,
-        ).fold<int>(0, (sum, s) => sum + s.balanceMinor);
+        ).fold<int>(0, (sum, s) => sum + s.shownMinor(real: real));
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, 0),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Views',
-            style: Type.display.copyWith(fontSize: 22, color: palette.print),
-          ),
-          const SizedBox(height: Space.xs),
-          Text(
-            'A view is a group of accounts. What you can spend is not the '
-            'same as what you own.',
-            style: Type.caption.copyWith(color: palette.faded),
-          ),
-          const SizedBox(height: Space.lg),
-          _ViewRow(
-            name: AccountView.allLabel,
-            amountMinor: sumOf(null),
-            selected: activeId == null,
-            onSelect: () async {
-              await finance.selectAccountView(null);
-              if (context.mounted) scope.close();
+    void edit(AccountView view) {
+      editing.value = view;
+      drawer.push('edit');
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DrawerViewHeader(
+          title: 'Views',
+          trailing: _BalanceFlag(
+            real: real,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              finance.setRealBalances(!real);
             },
           ),
-          for (final view in views) ...[
-            _ViewRow(
-              name: view.name,
-              amountMinor: sumOf(view),
-              selected: view.id == activeId,
-              onSelect: () async {
-                await finance.selectAccountView(view.id);
-                if (context.mounted) scope.close();
-              },
-              onEdit: () => onEdit(view, scope),
-            ),
-          ],
-          const SizedBox(height: Space.md),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              onPressed: () => onEdit(const AccountView(name: ''), scope),
-              child: const Text('New view'),
+        ),
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ViewRow(
+                  name: AccountView.allLabel,
+                  amountMinor: sumOf(null),
+                  selected: activeId == null,
+                  onSelect: () async {
+                    await finance.selectAccountView(null);
+                    if (context.mounted) drawer.close();
+                  },
+                ),
+                for (final view in views)
+                  _ViewRow(
+                    name: view.name,
+                    amountMinor: sumOf(view),
+                    selected: view.id == activeId,
+                    onSelect: () async {
+                      await finance.selectAccountView(view.id);
+                      if (context.mounted) drawer.close();
+                    },
+                    onEdit: () => edit(view),
+                  ),
+                const SizedBox(height: Space.md),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => edit(const AccountView(name: '')),
+                    child: const Text('New view'),
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Plants the flag when balances deduct open credit-card charges.
+class _BalanceFlag extends StatelessWidget {
+  const _BalanceFlag({required this.real, required this.onTap});
+
+  final bool real;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.thermal;
+    final label = real ? 'Real' : 'Nominal';
+
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: real ? palette.print : palette.perforation,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SolarIcon(
+                  SolarIcons.Flag,
+                  size: 16,
+                  color: real ? palette.paper : palette.faded,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: Type.caption.copyWith(
+                    color: real ? palette.paper : palette.faded,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -207,7 +262,7 @@ class _ViewEditorState extends ConsumerState<_ViewEditor> {
             accountIds: _ids.toList(),
           ),
         );
-    if (mounted) DrawerScope.of(context).back();
+    if (mounted) MultiViewDrawer.of(context).pop();
   }
 
   Future<void> _delete() async {
@@ -245,7 +300,7 @@ class _ViewEditorState extends ConsumerState<_ViewEditor> {
     );
     if (confirmed != true || !mounted) return;
     await ref.read(financeControllerProvider).deleteAccountView(id);
-    if (mounted) DrawerScope.of(context).back();
+    if (mounted) MultiViewDrawer.of(context).pop();
   }
 
   @override
@@ -260,8 +315,9 @@ class _ViewEditorState extends ConsumerState<_ViewEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DrawerViewHeader(title: _isNew ? 'New view' : 'Edit view'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, 0),
+        Flexible(
+          child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -313,6 +369,7 @@ class _ViewEditorState extends ConsumerState<_ViewEditor> {
                   child: const Text('Delete view'),
                 ),
             ],
+          ),
           ),
         ),
       ],

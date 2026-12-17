@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -19,8 +18,9 @@ import 'package:shopping_list/core/design/widgets/multi_view_drawer.dart';
 
 /// Name it, and everything else is one row away.
 ///
-/// The title is the only field typed on this view; time, repeat, place and
-/// stamp are rows that open their own views and come back with an answer.
+/// The title is the only field typed on this view; time, repeat (routines
+/// only), place and stamp are rows that open their own views and come back
+/// with an answer.
 class EventFormView extends ConsumerStatefulWidget {
   const EventFormView({super.key, required this.session, this.onDone});
 
@@ -39,9 +39,6 @@ class _EventFormViewState extends ConsumerState<EventFormView> {
   late final TextEditingController _note =
       TextEditingController(text: widget.session.note);
 
-  bool _confirmDelete = false;
-  Timer? _disarm;
-
   EventSession get _session => widget.session;
 
   @override
@@ -53,7 +50,6 @@ class _EventFormViewState extends ConsumerState<EventFormView> {
 
   @override
   void dispose() {
-    _disarm?.cancel();
     _title.dispose();
     _note.dispose();
     super.dispose();
@@ -77,20 +73,6 @@ class _EventFormViewState extends ConsumerState<EventFormView> {
       return;
     }
     await _session.save();
-    _done();
-  }
-
-  Future<void> _deleteRoutine() async {
-    if (!_confirmDelete) {
-      unawaited(HapticFeedback.mediumImpact());
-      setState(() => _confirmDelete = true);
-      _disarm?.cancel();
-      _disarm = Timer(const Duration(seconds: 3), () {
-        if (mounted) setState(() => _confirmDelete = false);
-      });
-      return;
-    }
-    await _session.deleteRoutine();
     _done();
   }
 
@@ -152,12 +134,21 @@ class _EventFormViewState extends ConsumerState<EventFormView> {
                           valueColor: Night.bone,
                           onTap: () => drawer.push('time'),
                         ),
+                        if (s.offersRepeat)
+                          DrawerRow(
+                            icon: SolarIcons.Repeat,
+                            label: 'Repeat',
+                            value: s.repeat.describe(),
+                            valueColor: s.repeat.repeats ? Night.bone : null,
+                            onTap: () => drawer.push('repeat'),
+                          ),
                         DrawerRow(
-                          icon: SolarIcons.Repeat,
-                          label: 'Repeat',
-                          value: s.repeat.describe(),
-                          valueColor: s.repeat.repeats ? Night.bone : null,
-                          onTap: () => drawer.push('repeat'),
+                          icon: SolarIcons.Bell,
+                          iconColor: s.reminder.isOn ? Night.bone : null,
+                          label: 'Remind',
+                          value: s.reminder.describe(),
+                          valueColor: s.reminder.isOn ? Night.bone : null,
+                          onTap: () => drawer.push('remind'),
                         ),
                         DrawerRow(
                           icon: place?.mark.icon ?? SolarIcons.MapPoint,
@@ -212,12 +203,15 @@ class _EventFormViewState extends ConsumerState<EventFormView> {
             ),
             DrawerFooter(
               children: [
-                if (s.isRoutine)
+                if ((s.isRoutine || s.isOccurrence) && s.canDeleteRoutine)
                   DrawerSecondaryButton(
-                    label: _confirmDelete ? 'Tap to delete' : 'Delete',
+                    label: 'Delete',
                     icon: SolarIcons.TrashBinMinimalistic,
                     color: Night.danger,
-                    onTap: _deleteRoutine,
+                    onTap: () {
+                      FocusScope.of(context).unfocus();
+                      drawer.push('deleteRoutine');
+                    },
                   ),
                 DrawerPrimaryButton(
                   label: s.isNew ? (s.repeat.repeats ? 'Add routine' : 'Add') : 'Save',

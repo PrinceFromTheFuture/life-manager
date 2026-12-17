@@ -182,7 +182,7 @@ class _PlaceFormViewState extends ConsumerState<PlaceFormView> {
 
   @override
   Widget build(BuildContext context) {
-    final ink = StampInk.byId(_ink).dark;
+    final ink = Night.deep(StampInk.byId(_ink));
 
     return Column(
       mainAxisSize: MainAxisSize.min,

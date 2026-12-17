@@ -1,15 +1,21 @@
 package com.amirw.shopping_list
 
 import android.app.Activity
+import android.app.NotificationManager
+import android.content.ClipData
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.annotation.RequiresApi
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -19,14 +25,91 @@ import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
     private var pickResult: MethodChannel.Result? = null
+    private var photoResult: MethodChannel.Result? = null
+    private var cameraCapture: File? = null
+    private var channel: MethodChannel? = null
+
+    /// An app a home-screen widget asked for, until Dart asks for it.
+    private var launchTarget: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        wakeForReminder(intent)
+        launchTarget = launchTargetOf(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        wakeForReminder(intent)
+        launchTargetOf(intent)?.let { channel?.invokeMethod("open", it) }
+    }
+
+    private fun launchTargetOf(intent: Intent?): String? =
+        if (intent?.action == UpcomingWidget.ACTION_OPEN_CALENDAR) "calendar" else null
+
+    /// A calendar reminder's full-screen intent is the only thing that may
+    /// show the app over the lock screen. Dart releases it once the reminder
+    /// is answered, so an ordinary launch never sits above the keyguard.
+    private fun wakeForReminder(intent: Intent?) {
+        if (intent?.action != "SELECT_NOTIFICATION") return
+        val payload = intent.getStringExtra("payload") ?: return
+        if (!payload.contains("\"app\":\"calendar.reminder\"")) return
+        showOverLockScreen(true)
+    }
+
+    /// Granted with the install before Android 14; from 14 the user decides.
+    private fun canUseFullScreenIntent(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+    private fun openNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        }
+        startActivity(intent)
+    }
+
+    private fun showOverLockScreen(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(flags) else window.clearFlags(flags)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(
+        val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "spindle/android",
-        ).setMethodCallHandler { call, result ->
+        )
+        this.channel = channel
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "launchTarget" -> {
+                    result.success(launchTarget)
+                    launchTarget = null
+                }
+                "updateUpcomingWidget" -> {
+                    UpcomingWidget.save(this, call.argument<String>("rows") ?: "[]")
+                    result.success(null)
+                }
+                "releaseLockScreen" -> {
+                    showOverLockScreen(false)
+                    result.success(null)
+                }
+                "canUseFullScreenIntent" -> result.success(canUseFullScreenIntent())
+                "openNotificationSettings" -> {
+                    openNotificationSettings()
+                    result.success(null)
+                }
                 "signingCertSha1" -> {
                     try {
                         result.success(signingCertSha1())
@@ -53,6 +136,38 @@ class MainActivity : FlutterActivity() {
                         )
                     }
                     startActivityForResult(intent, PICK_BACKUP)
+                }
+                "pickReceiptPhoto" -> {
+                    if (photoResult != null) {
+                        result.error("busy", "A photo picker is already open.", null)
+                        return@setMethodCallHandler
+                    }
+                    photoResult = result
+                    val dir = File(cacheDir, "receipt_pick")
+                    dir.mkdirs()
+                    val photo = File(dir, "capture.jpg")
+                    if (photo.exists()) photo.delete()
+                    cameraCapture = photo
+                    val uri = FileProvider.getUriForFile(
+                        this,
+                        "$packageName.receiptpick",
+                        photo,
+                    )
+                    val camera = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                        putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                        clipData = ClipData.newRawUri("receipt", uri)
+                        addFlags(
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    }
+                    val gallery = Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/*"
+                    }
+                    val chooser = Intent.createChooser(gallery, "Receipt")
+                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(camera))
+                    startActivityForResult(chooser, PICK_RECEIPT)
                 }
                 "saveSharedCopy" -> {
                     val name = call.argument<String>("name")
@@ -111,11 +226,17 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != PICK_BACKUP) {
-            @Suppress("DEPRECATION")
-            super.onActivityResult(requestCode, resultCode, data)
-            return
+        when (requestCode) {
+            PICK_BACKUP -> finishBackupPick(resultCode, data)
+            PICK_RECEIPT -> finishReceiptPick(resultCode, data)
+            else -> {
+                @Suppress("DEPRECATION")
+                super.onActivityResult(requestCode, resultCode, data)
+            }
         }
+    }
+
+    private fun finishBackupPick(resultCode: Int, data: Intent?) {
         val pending = pickResult
         pickResult = null
         if (pending == null) return
@@ -136,6 +257,45 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             pending.error("read", e.message, null)
         }
+    }
+
+    private fun finishReceiptPick(resultCode: Int, data: Intent?) {
+        val pending = photoResult
+        photoResult = null
+        val capture = cameraCapture
+        cameraCapture = null
+        if (pending == null) return
+        if (resultCode != Activity.RESULT_OK) {
+            capture?.delete()
+            pending.success(null)
+            return
+        }
+        val picked = data?.data
+        if (picked != null) {
+            try {
+                val dest = File(cacheDir, "receipt_pick/${System.currentTimeMillis()}.jpg")
+                dest.parentFile?.mkdirs()
+                contentResolver.openInputStream(picked).use { input ->
+                    if (input == null) {
+                        pending.error("read", "Could not read that photo.", null)
+                        return
+                    }
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (capture != null && capture.absolutePath != dest.absolutePath) {
+                    capture.delete()
+                }
+                pending.success(dest.absolutePath)
+            } catch (e: Exception) {
+                pending.error("read", e.message, null)
+            }
+            return
+        }
+        if (capture != null && capture.exists() && capture.length() > 0L) {
+            pending.success(capture.absolutePath)
+            return
+        }
+        pending.success(null)
     }
 
     /// MediaStore's Downloads collection is API 29. Below that the app keeps
@@ -240,6 +400,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val PICK_BACKUP = 7102
+        private const val PICK_RECEIPT = 7103
 
         /// Visible in Files under Downloads, and outside the app sandbox.
         private val SHARED_COPIES_PATH = "${Environment.DIRECTORY_DOWNLOADS}/Spindle"

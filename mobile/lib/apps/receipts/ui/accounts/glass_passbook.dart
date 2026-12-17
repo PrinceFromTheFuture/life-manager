@@ -2,8 +2,10 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutty_solar_icons/solar_icons_flutter.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:shopping_list/apps/receipts/data/expense_repository.dart';
+import 'package:shopping_list/apps/receipts/state/providers.dart';
 import 'package:shopping_list/apps/receipts/data/models/account_mark.dart';
 import 'package:shopping_list/apps/receipts/ui/accounts/move_chip.dart';
 import 'package:shopping_list/core/design/theme.dart';
@@ -17,7 +19,7 @@ import 'package:shopping_list/core/util/money.dart';
 /// bloom, not by a painted rectangle. The fill is white at 20% so the bloom
 /// still reads through. The edge is the same ink, fading through half-strength
 /// to nothing. The well matches the launcher: ink glyph on a 10% wash.
-class GlassPassbook extends StatelessWidget {
+class GlassPassbook extends ConsumerWidget {
   const GlassPassbook({
     super.key,
     required this.standing,
@@ -32,17 +34,19 @@ class GlassPassbook extends StatelessWidget {
   final VoidCallback? onOpen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.thermal;
     final account = standing.account;
     final mark = account.stamp;
     final brightness = context.stampBrightness;
     final ink = mark.ink.of(brightness);
     final retired = account.isArchived;
+    final real = ref.watch(realBalancesProvider).valueOrNull ?? false;
+    final shown = standing.shownMinor(real: real);
 
     return Semantics(
       button: onOpen != null,
-      label: '${account.name}, ${Money.format(standing.balanceMinor)}',
+      label: '${account.name}, ${Money.format(shown)}',
       child: ClipRRect(
         borderRadius: Radii.key,
         child: Stack(
@@ -133,8 +137,8 @@ class GlassPassbook extends StatelessWidget {
                             ),
                             const Spacer(),
                             CountUpMoney(
-                              key: ValueKey('bal-${account.id}'),
-                              amountMinor: standing.balanceMinor,
+                              key: ValueKey('bal-${account.id}-$shown'),
+                              amountMinor: shown,
                               style: Type.totalDisplay.copyWith(
                                 color: retired ? palette.faded : palette.print,
                                 fontSize: 32,

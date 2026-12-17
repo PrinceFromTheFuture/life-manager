@@ -28,8 +28,10 @@ class LiftStart {
 
 /// One event on the grid.
 ///
-/// Tinted in its stamp ink with a solid edge. What it prints depends on how
-/// tall it is: the title always, the place from 36 px, the time from 56 px.
+/// Printed in the deep tone of its stamp ink, white type on top. What it prints depends on
+/// how tall it is: the title always, the place from 36 px, the time from
+/// 56 px. Zoomed out to the whole day a card can be a few pixels tall; then it
+/// is only colour.
 class EventCard extends StatelessWidget {
   const EventCard({
     super.key,
@@ -52,23 +54,36 @@ class EventCard extends StatelessWidget {
   final bool lifted;
   final bool animateIn;
 
+  static const double titleTier = 12;
   static const double placeTier = 36;
   static const double timeTier = 56;
 
   @override
   Widget build(BuildContext context) {
-    final ink = Night.inkOf(ticket, place);
+    final spent = past && !lifted;
+    final printed = Night.inkOf(ticket, place);
+    final ink = spent ? Night.spent(printed) : printed;
     final mark = ticket.iconId != null
         ? PlaceMark.byId(ticket.iconId)
         : place?.mark;
+    final showTitle = height >= titleTier;
     final showPlace = height >= placeTier && !compact && place != null;
     final showTime = height >= timeTier && !compact;
     final titleLines = height >= 72 && !compact ? 2 : 1;
+    final type = Night.onInk.withValues(alpha: spent ? 0.62 : 1);
+    final quiet = Night.onInk.withValues(alpha: spent ? 0.42 : 0.72);
+    final radius = BorderRadius.circular(compact || height < 18 ? 4 : 7);
+    final small = height < 22;
 
     final card = DecoratedBox(
       decoration: BoxDecoration(
-        color: Night.cardFill(ink),
-        borderRadius: BorderRadius.circular(compact ? 4 : 7),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [ink, Night.cardShade(ink)],
+        ),
+        borderRadius: radius,
+        border: Border.all(color: Night.ground.withValues(alpha: 0.55), width: 0.75),
         boxShadow: lifted
             ? const [
                 BoxShadow(
@@ -79,88 +94,91 @@ class EventCard extends StatelessWidget {
               ]
             : null,
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(compact ? 4 : 7),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: compact ? 2 : 3, color: Night.cardEdge(ink)),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  compact ? 3 : 6,
-                  height < 28 ? 1 : (compact ? 3 : 5),
-                  compact ? 2 : 4,
-                  1,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (showTime)
-                      Text(
-                        Clock.span(ticket.startsAt, ticket.durationMinutes),
-                        maxLines: 1,
-                        overflow: TextOverflow.clip,
-                        softWrap: false,
-                        style: Type.mono.copyWith(
-                          color: ink,
-                          fontSize: 10.5,
-                          height: 1.25,
-                        ),
-                      ),
-                    Text(
-                      continuation ? '↳ ${ticket.title}' : ticket.title,
-                      maxLines: titleLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: Type.body.copyWith(
-                        color: Night.bone,
-                        fontSize: compact ? 11 : 13,
-                        height: 1.2,
-                        fontWeight: FontWeight.w600,
-                        fontVariations: const [FontVariation('wght', 600)],
-                      ),
+      child: !showTitle
+          ? const SizedBox.expand()
+          : ClipRRect(
+              borderRadius: radius,
+              child: Stack(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      compact ? 3 : 6,
+                      small ? 0 : (height < 28 ? 2 : (compact ? 3 : 5)),
+                      compact ? 2 : 4,
+                      0,
                     ),
-                    if (showPlace)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: Row(
-                          children: [
-                            if (mark != null) ...[
-                              SolarIcon(
-                                mark.icon,
-                                weight: SolarIconWeight.linear,
-                                size: 11,
-                                color: Night.mist,
-                              ),
-                              const SizedBox(width: 3),
-                            ],
-                            Expanded(
-                              child: Text(
-                                place!.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Type.caption.copyWith(
-                                  color: Night.mist,
-                                  fontSize: 11,
-                                  height: 1.2,
-                                ),
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minHeight: 0,
+                      maxHeight: double.infinity,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (showTime)
+                            Text(
+                              Clock.span(ticket.startsAt, ticket.durationMinutes),
+                              maxLines: 1,
+                              overflow: TextOverflow.clip,
+                              softWrap: false,
+                              style: Type.mono.copyWith(
+                                color: quiet,
+                                fontSize: 10.5,
+                                height: 1.25,
                               ),
                             ),
-                          ],
-                        ),
+                          Text(
+                            continuation ? '↳ ${ticket.title}' : ticket.title,
+                            maxLines: titleLines,
+                            overflow: TextOverflow.ellipsis,
+                            style: Type.body.copyWith(
+                              color: type,
+                              fontSize: compact || small ? 11 : 13,
+                              height: small ? 1.1 : 1.2,
+                              fontWeight: FontWeight.w600,
+                              fontVariations: const [FontVariation('wght', 640)],
+                            ),
+                          ),
+                          if (showPlace)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 1),
+                              child: Row(
+                                children: [
+                                  if (mark != null) ...[
+                                    SolarIcon(
+                                      mark.icon,
+                                      weight: SolarIconWeight.linear,
+                                      size: 11,
+                                      color: quiet,
+                                    ),
+                                    const SizedBox(width: 3),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      place!.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Type.caption.copyWith(
+                                        color: quiet,
+                                        fontSize: 11,
+                                        height: 1.2,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
-      ),
     );
 
-    final faded = Opacity(opacity: past && !lifted ? 0.55 : 1, child: card);
-    if (!animateIn || MediaQuery.disableAnimationsOf(context)) return faded;
-    return faded
+    if (!animateIn || MediaQuery.disableAnimationsOf(context)) return card;
+    return card
         .animate()
         .fadeIn(duration: GridMetrics.cardMount, curve: Curves.easeOut)
         .scaleXY(

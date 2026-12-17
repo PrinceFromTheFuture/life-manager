@@ -5,12 +5,16 @@ import 'package:shopping_list/apps/gym/data/gym_repository.dart';
 import 'package:shopping_list/apps/gym/data/models/exercise.dart';
 import 'package:shopping_list/apps/gym/data/models/gym_set.dart';
 import 'package:shopping_list/apps/gym/data/models/progress.dart';
+import 'package:shopping_list/apps/gym/data/models/routine.dart';
 import 'package:shopping_list/core/activity/providers.dart';
 import 'package:shopping_list/core/providers.dart';
 
 final gymRepositoryProvider = Provider<GymRepository>(
   (ref) => GymRepository(ref.watch(databaseProvider)),
 );
+
+/// Sets is 0, Workouts is 1. The day-pass start button can switch it.
+final gymTabProvider = StateProvider<int>((ref) => 0);
 
 /// The day pass currently on screen. Always local midnight.
 final selectedDayProvider = StateProvider<DateTime>((ref) {
@@ -31,6 +35,24 @@ final dayBlocksProvider =
   ref.watch(gymTickProvider);
   final day = ref.watch(selectedDayProvider);
   return ref.watch(gymRepositoryProvider).blocksOnDay(day);
+});
+
+final dayFeelingProvider = FutureProvider.autoDispose<int?>((ref) {
+  ref.watch(gymTickProvider);
+  final day = ref.watch(selectedDayProvider);
+  return ref.watch(gymRepositoryProvider).feeling(day);
+});
+
+final routinesProvider = FutureProvider<List<Routine>>((ref) {
+  ref.watch(gymTickProvider);
+  return ref.watch(gymRepositoryProvider).routines();
+});
+
+final priorSessionProvider =
+    FutureProvider.autoDispose.family<List<GymSet>, (int, DateTime)>(
+        (ref, key) {
+  ref.watch(gymTickProvider);
+  return ref.watch(gymRepositoryProvider).previousSession(key.$1, key.$2);
 });
 
 final dayVolumeProvider = FutureProvider.autoDispose<int>((ref) {
@@ -80,6 +102,10 @@ class GymController {
     required int reps,
     required int weightG,
     DateTime? day,
+    int durationS = 0,
+    int distanceM = 0,
+    int heightMm = 0,
+    int restS = 0,
   }) async {
     final DateTime on = day ?? GymActivity.startOfDay(DateTime.now());
     final saved = await _repo.logSet(
@@ -87,9 +113,36 @@ class GymController {
       reps: reps,
       weightG: weightG,
       day: on,
+      durationS: durationS,
+      distanceM: distanceM,
+      heightMm: heightMm,
+      restS: restS,
     );
     _tick();
     return saved;
+  }
+
+  Future<void> patchRest(int id, int restS) => _repo.patchRest(id, restS);
+
+  Future<void> setFeeling(DateTime day, int feeling) async {
+    await _repo.setFeeling(day, feeling);
+    _tick();
+  }
+
+  Future<void> saveExercise(Exercise exercise) async {
+    await _repo.saveExercise(exercise);
+    _tick();
+  }
+
+  Future<Routine> saveRoutine(Routine routine) async {
+    final saved = await _repo.saveRoutine(routine);
+    _tick();
+    return saved;
+  }
+
+  Future<void> deleteRoutine(int id) async {
+    await _repo.deleteRoutine(id);
+    _tick();
   }
 
   Future<void> deleteSet(int id) async {

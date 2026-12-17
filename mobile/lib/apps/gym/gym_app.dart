@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shopping_list/apps/gym/data/gym_activity.dart';
 import 'package:shopping_list/apps/gym/data/gym_migrations.dart';
 import 'package:shopping_list/apps/gym/ui/day_pass_screen.dart';
+import 'package:shopping_list/apps/gym/ui/gym_shell.dart';
 import 'package:shopping_list/core/activity/activity_entry.dart';
 import 'package:shopping_list/core/activity/activity_row_shell.dart';
 import 'package:shopping_list/core/app/mini_app.dart';
@@ -41,7 +42,7 @@ class GymApp implements MiniApp {
   ModuleMigrations get migrations => gymMigrations;
 
   @override
-  Widget buildHome(BuildContext context) => const DayPassScreen();
+  Widget buildHome(BuildContext context) => const GymShell();
 
   /// None. The hub's one shortcut is capturing a receipt — that cannot wait.
   /// Recording a set lives on the day pass, where the last load is already

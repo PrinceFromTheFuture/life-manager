@@ -3,20 +3,24 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutty_solar_icons/solar_icons_flutter.dart';
+import 'package:image_picker/image_picker.dart';
 
+import 'package:shopping_list/apps/calendar/reminders/reminder_service.dart';
+import 'package:shopping_list/apps/home/data/portrait_store.dart';
+import 'package:shopping_list/apps/home/ui/home_palette.dart';
 import 'package:shopping_list/apps/receipts/data/accountant_desk.dart';
 import 'package:shopping_list/apps/receipts/state/providers.dart';
 import 'package:shopping_list/core/backup/app_backup.dart';
 import 'package:shopping_list/core/backup/auto_backup.dart';
 import 'package:shopping_list/core/backup/backup_copy_store.dart';
 import 'package:shopping_list/core/backup/backup_picker.dart';
+import 'package:shopping_list/core/design/night_theme.dart';
 import 'package:shopping_list/core/design/paper_snack.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
-import 'package:shopping_list/core/design/widgets/perforation.dart';
 import 'package:shopping_list/core/providers.dart';
 import 'package:shopping_list/core/settings/api_keys.dart';
-import 'package:shopping_list/core/design/widgets/app_icon.dart';
 
 /// Account and settings.
 class AccountScreen extends ConsumerWidget {
@@ -24,80 +28,276 @@ class AccountScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.thermal;
+    return Theme(
+      data: nightTheme(Theme.of(context)),
+      child: Builder(builder: (context) {
+        final palette = context.thermal;
 
-    return Scaffold(
-      backgroundColor: palette.paper,
-      appBar: AppBar(title: const Text('Account')),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: Space.xxl),
+        return Scaffold(
+          backgroundColor: palette.paper,
+          appBar: AppBar(title: const Text('Account')),
+          body: ListView(
+            padding: const EdgeInsets.only(bottom: Space.xxl),
+            children: [
+              const _PortraitSetting(),
+              if (ReminderService.supported) const _ReminderSection(),
+              Padding(
+                padding:
+                    const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
+                child: Text(
+                  'RECEIPT SCANNING',
+                  style: Type.eyebrow.copyWith(color: palette.faded),
+                ),
+              ),
+              for (final kind in ApiKeyKind.values) _KeyRow(kind: kind),
+              const SizedBox(height: Space.xl),
+              Padding(
+                padding:
+                    const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
+                child: Text(
+                  'ACCOUNTANT',
+                  style: Type.eyebrow.copyWith(color: palette.faded),
+                ),
+              ),
+              const _DeskRow(),
+              const SizedBox(height: Space.xl),
+              Padding(
+                padding:
+                    const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
+                child: Text(
+                  'YOUR DATA',
+                  style: Type.eyebrow.copyWith(color: palette.faded),
+                ),
+              ),
+              const _BackupSection(),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+}
+
+/// What Android lets calendar reminders do, and the way to let them.
+class _ReminderSection extends ConsumerStatefulWidget {
+  const _ReminderSection();
+
+  @override
+  ConsumerState<_ReminderSection> createState() => _ReminderSectionState();
+}
+
+class _ReminderSectionState extends ConsumerState<_ReminderSection>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Every grant but the notification prompt happens on an Android page;
+  /// coming back from it is when the answer is known.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed)
+      ref.invalidate(reminderAccessProvider);
+  }
+
+  Future<void> _allow(
+      Future<void> Function(ReminderService service) ask) async {
+    await ask(ref.read(reminderServiceProvider));
+    ref.invalidate(reminderAccessProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.thermal;
+    final access = ref.watch(reminderAccessProvider).valueOrNull;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
             child: Text(
-              'RECEIPT SCANNING',
+              'REMINDERS',
               style: Type.eyebrow.copyWith(color: palette.faded),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
-            child: Text(
-              'Add both keys and the app can read a receipt photo and fill the '
-              'expense in for you. Without them, you enter expenses yourself — '
-              'everything else works the same.',
-              style: Type.body.copyWith(color: palette.faded),
+          _AccessRow(
+            label: 'Notifications',
+            on: access?.notifications,
+            onTap: () => _allow((s) => s.allowNotifications()),
+          ),
+          _AccessRow(
+            label: 'Full screen',
+            on: access?.fullScreen,
+            onTap: () => _allow((s) => s.allowFullScreen()),
+          ),
+          _AccessRow(
+            label: 'On the minute',
+            on: access?.exact,
+            onTap: () => _allow((s) => s.allowExact()),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccessRow extends StatelessWidget {
+  const _AccessRow({
+    required this.label,
+    required this.on,
+    required this.onTap,
+  });
+
+  final String label;
+
+  /// Null while it is being read.
+  final bool? on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.thermal;
+    final off = on == false;
+
+    return Semantics(
+      button: off,
+      label: '$label, ${on == null ? '' : (off ? 'off' : 'on')}',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: off ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: Space.lg,
+            vertical: Space.md + 2,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(label,
+                        style: Type.item.copyWith(color: palette.print)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: Space.md),
+              if (on != null)
+                Text(
+                  off ? 'ALLOW' : 'ON',
+                  style: Type.eyebrow.copyWith(
+                    color: off ? palette.print : palette.carbon,
+                  ),
+                ),
+              if (off) ...[
+                const SizedBox(width: Space.xs),
+                SolarIcon(SolarIcons.AltArrowRight,
+                    size: 18, color: palette.print),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PortraitSetting extends ConsumerWidget {
+  const _PortraitSetting();
+
+  Future<void> _pick(BuildContext context, WidgetRef ref) async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1200,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+      final file = await ref.read(portraitStoreProvider).save(picked.path);
+      PaintingBinding.instance.imageCache.evict(FileImage(file));
+      ref.invalidate(portraitProvider);
+    } on Exception catch (e) {
+      if (!context.mounted) return;
+      showPaperSnack(
+        context,
+        message: "Couldn't load that photo. Try another one. ($e)",
+      );
+    }
+  }
+
+  Future<void> _clear(WidgetRef ref, File file) async {
+    PaintingBinding.instance.imageCache.evict(FileImage(file));
+    await ref.read(portraitStoreProvider).clear();
+    ref.invalidate(portraitProvider);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.thermal;
+    final file = ref.watch(portraitProvider).valueOrNull;
+
+    return Padding(
+      padding:
+          const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, Space.xl),
+      child: Row(
+        children: [
+          ClipOval(
+            child: SizedBox(
+              width: 64,
+              height: 64,
+              child: file == null
+                  ? const ColoredBox(
+                      color: HomePalette.tile,
+                      child: Center(
+                        child: SolarIcon(
+                          SolarIcons.User,
+                          weight: SolarIconWeight.linear,
+                          color: HomePalette.mist,
+                          size: 26,
+                        ),
+                      ),
+                    )
+                  : Image.file(file, fit: BoxFit.cover),
             ),
           ),
-          const PerforatedRule(indent: Space.lg),
-          for (final kind in ApiKeyKind.values) _KeyRow(kind: kind),
-          const SizedBox(height: Space.xl),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.lg),
-            child: Text(
-              'Keys live on this phone. A full copy takes them with it, so '
-              'scanning still works after restore.',
-              style: Type.caption.copyWith(color: palette.faded),
+          const SizedBox(width: Space.lg),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Photo', style: Type.item.copyWith(color: palette.print)),
+                Row(
+                  children: [
+                    TextButton(
+                      onPressed: () => _pick(context, ref),
+                      style:
+                          TextButton.styleFrom(foregroundColor: palette.print),
+                      child: Text(file == null ? 'Add' : 'Change'),
+                    ),
+                    if (file != null)
+                      TextButton(
+                        onPressed: () => _clear(ref, file),
+                        style: TextButton.styleFrom(
+                            foregroundColor: palette.print),
+                        child: const Text('Remove'),
+                      ),
+                  ],
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: Space.xl),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
-            child: Text(
-              'ACCOUNTANT',
-              style: Type.eyebrow.copyWith(color: palette.faded),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
-            child: Text(
-              'Business slips leave this phone for the accountant through '
-              'the desk at life-manager.receipts.kantara.co.il. Leave the '
-              'address alone unless you are pointing at a local box.',
-              style: Type.body.copyWith(color: palette.faded),
-            ),
-          ),
-          const PerforatedRule(indent: Space.lg),
-          const _DeskRow(),
-          const SizedBox(height: Space.xl),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
-            child: Text(
-              'YOUR DATA',
-              style: Type.eyebrow.copyWith(color: palette.faded),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
-            child: Text(
-              'A copy of everything this phone is holding — lists, expenses, '
-              'trips, gym, receipt photos and scanning keys. Spindle also '
-              'writes one to Download/Spindle every five minutes while it is '
-              'open, where it survives uninstalling the app.',
-              style: Type.body.copyWith(color: palette.faded),
-            ),
-          ),
-          const PerforatedRule(indent: Space.lg),
-          const _BackupSection(),
         ],
       ),
     );
@@ -119,7 +319,7 @@ class _KeyRow extends ConsumerWidget {
       builder: (context) => AlertDialog(
         backgroundColor: palette.paper,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         titleTextStyle:
             Type.display.copyWith(fontSize: 20, color: palette.print),
         title: Text(kind.label),
@@ -127,11 +327,6 @@ class _KeyRow extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Get one at ${kind.where}',
-              style: Type.caption.copyWith(color: palette.faded),
-            ),
-            const SizedBox(height: Space.md),
             TextField(
               controller: controller,
               autofocus: true,
@@ -189,11 +384,6 @@ class _KeyRow extends ConsumerWidget {
                         kind.label,
                         style: Type.item.copyWith(color: palette.print),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        kind.purpose,
-                        style: Type.caption.copyWith(color: palette.faded),
-                      ),
                     ],
                   ),
                 ),
@@ -208,7 +398,7 @@ class _KeyRow extends ConsumerWidget {
                 ),
                 if (isSet)
                   IconButton(
-                    icon: const AppIcon(SolarIcons.CloseCircle, size: 18),
+                    icon: const SolarIcon(SolarIcons.CloseCircle, size: 18),
                     tooltip: 'Remove key',
                     onPressed: () async {
                       await ref.read(apiKeyStoreProvider).clear(kind);
@@ -219,7 +409,6 @@ class _KeyRow extends ConsumerWidget {
             ),
           ),
         ),
-        const PerforatedRule(indent: Space.lg),
       ],
     );
   }
@@ -240,7 +429,7 @@ class _DeskRow extends ConsumerWidget {
       builder: (context) => AlertDialog(
         backgroundColor: palette.paper,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         titleTextStyle:
             Type.display.copyWith(fontSize: 20, color: palette.print),
         title: const Text('Accountant desk'),
@@ -370,7 +559,7 @@ class _BackupSectionState extends ConsumerState<_BackupSection> {
       builder: (context) => AlertDialog(
         backgroundColor: palette.paper,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         titleTextStyle:
             Type.display.copyWith(fontSize: 20, color: palette.print),
         contentTextStyle: Type.body.copyWith(color: palette.print),
@@ -416,20 +605,15 @@ class _BackupSectionState extends ConsumerState<_BackupSection> {
       children: [
         _DataRow(
           label: 'Export a copy',
-          subtitle: 'A zip of everything on this phone, including scanning keys.',
           enabled: !_busy,
           onTap: _export,
         ),
-        const PerforatedRule(indent: Space.lg),
         _DataRow(
           label: 'Restore a copy',
-          subtitle: 'Replaces what is here. The app will close afterwards.',
           enabled: !_busy,
           onTap: _restore,
         ),
-        const PerforatedRule(indent: Space.lg),
         const _LocalCopiesRow(),
-        const PerforatedRule(indent: Space.lg),
       ],
     );
   }
@@ -494,7 +678,7 @@ class _LocalCopiesRow extends ConsumerWidget {
       builder: (context) => SimpleDialog(
         backgroundColor: palette.paper,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Text(
           'Copies on this phone',
           style: Type.display.copyWith(fontSize: 20, color: palette.print),
@@ -519,7 +703,7 @@ class _LocalCopiesRow extends ConsumerWidget {
       builder: (context) => AlertDialog(
         backgroundColor: palette.paper,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         titleTextStyle:
             Type.display.copyWith(fontSize: 20, color: palette.print),
         contentTextStyle: Type.body.copyWith(color: palette.print),
@@ -558,13 +742,13 @@ class _LocalCopiesRow extends ConsumerWidget {
 class _DataRow extends StatelessWidget {
   const _DataRow({
     required this.label,
-    required this.subtitle,
+    this.subtitle,
     required this.onTap,
     required this.enabled,
   });
 
   final String label;
-  final String subtitle;
+  final String? subtitle;
   final VoidCallback onTap;
   final bool enabled;
 
@@ -587,15 +771,17 @@ class _DataRow extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(label, style: Type.item.copyWith(color: palette.print)),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: Type.caption.copyWith(color: palette.faded),
-                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      style: Type.caption.copyWith(color: palette.faded),
+                    ),
+                  ],
                 ],
               ),
             ),
-            AppIcon(
+            SolarIcon(
               SolarIcons.AltArrowRight,
               size: 18,
               color: enabled ? palette.faded : palette.perforation,

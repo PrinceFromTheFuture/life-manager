@@ -7,8 +7,12 @@ import 'package:shopping_list/apps/calendar/data/expand/days.dart';
 import 'package:shopping_list/apps/calendar/data/expand/weekdays.dart';
 import 'package:shopping_list/apps/calendar/data/models/block.dart';
 import 'package:shopping_list/apps/calendar/data/models/place.dart';
+import 'package:shopping_list/apps/calendar/data/models/reminder.dart';
 import 'package:shopping_list/apps/calendar/data/models/series.dart';
 import 'package:shopping_list/apps/calendar/data/models/ticket.dart';
+import 'package:shopping_list/apps/calendar/reminders/reminder_plan.dart';
+import 'package:shopping_list/apps/calendar/reminders/reminder_screen.dart';
+import 'package:shopping_list/apps/calendar/reminders/reminder_service.dart';
 import 'package:shopping_list/apps/calendar/state/providers.dart';
 import 'package:shopping_list/apps/calendar/ui/calendar_screen.dart';
 import 'package:shopping_list/apps/calendar/ui/drawer/event_drawer.dart';
@@ -68,23 +72,31 @@ class _Recorder extends CalendarController {
     String? note,
     String? inkId,
     String? iconId,
+    Reminder reminder = Reminder.standard,
   }) async {
     return added = Block(
       id: 1,
       title: title,
       startsAt: startsAt,
       durationMinutes: durationMinutes,
+      reminder: reminder,
       createdAt: DateTime.now(),
     );
   }
+
+  int? deletedSeries;
+
+  @override
+  Future<void> deleteSeries(int id) async => deletedSeries = id;
 }
 
 /// Strip over grid, the way the calendar screen stacks them.
 class _Calendar extends StatefulWidget {
-  const _Calendar({required this.onNav, this.onCreate});
+  const _Calendar({required this.onNav, this.onCreate, this.onOpen});
 
   final ValueChanged<WeekNav> onNav;
   final Future<void> Function(DateTime start)? onCreate;
+  final ValueChanged<Ticket>? onOpen;
 
   @override
   State<_Calendar> createState() => _CalendarState();
@@ -119,7 +131,7 @@ class _CalendarState extends State<_Calendar> with TickerProviderStateMixin {
           child: WeekGrid(
             key: const Key('grid'),
             nav: nav,
-            onOpenEvent: (_) {},
+            onOpenEvent: widget.onOpen ?? (_) {},
             onCreate: widget.onCreate ?? (_) async {},
           ),
         ),
@@ -268,14 +280,21 @@ void main() {
   group('on the grid', () {
     _Recorder? recorder;
     late List<Ticket> tickets;
+    var series = const <Series>[];
 
-    Future<WeekNav> pumpWith(WidgetTester tester, List<Ticket> rows) async {
+    Future<WeekNav> pumpWith(
+      WidgetTester tester,
+      List<Ticket> rows, {
+      List<Series> routines = const [],
+      ReminderAccess access = ReminderAccess.all,
+    }) async {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       addTearDown(hidePaperSnacks);
       tickets = rows;
       recorder = null;
+      series = routines;
       late WeekNav nav;
       await tester.pumpWidget(
         ProviderScope(
@@ -284,6 +303,8 @@ void main() {
               (ref, week) async => week == _week ? tickets : const <Ticket>[],
             ),
             placesProvider.overrideWith((ref) async => const <Place>[]),
+            seriesProvider.overrideWith((ref) async => series),
+            reminderAccessProvider.overrideWith((ref) async => access),
             calendarControllerProvider
                 .overrideWith((ref) => recorder = _Recorder(ref)),
           ],
@@ -295,6 +316,7 @@ void main() {
                     onNav: (n) => nav = n,
                     onCreate: (start) =>
                         showEventDrawer(context, startsAt: start),
+                    onOpen: (ticket) => showEventDrawer(context, ticket: ticket),
                   ),
                 ),
               ),
@@ -378,6 +400,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('New event'), findsOneWidget);
+      expect(find.text('Repeat'), findsNothing, reason: 'repeating is for routines');
       await tester.enterText(find.byType(TextField).first, 'Dentist');
       await tester.pump();
       await tester.tap(find.text('Add'));
@@ -388,6 +411,273 @@ void main() {
       expect(Days.isSameDay(at, _week), isTrue);
       expect(Days.minutesOf(at) % 15, 0);
       expect(find.text('New event'), findsNothing);
+    });
+
+    testWidgets('a new event reminds 30 min and a day before, and takes any others', (tester) async {
+      await pumpWith(tester, const []);
+
+      final grid = tester.getRect(find.byKey(const Key('grid')));
+      await tester.tapAt(Offset(grid.left + GridMetrics.gutter + 30, grid.top + 200));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Flight');
+      await tester.pump();
+      expect(find.text('30 min, 1 day before'), findsOneWidget);
+
+      await tester.tap(find.text('Remind'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remind me'), findsOneWidget);
+      await tester.tap(find.text('10 min before'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('1 day before'));
+      await tester.tap(find.text('1 day before'));
+      await tester.pumpAndSettle();
+      expect(find.text('Allow it in Settings'), findsNothing);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('10 min, 30 min before'), findsOneWidget);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+
+      expect(recorder!.added!.title, 'Flight');
+      expect(recorder!.added!.reminder.leads, [10, 30]);
+    });
+
+    testWidgets('a reminder the phone would hold back points to Settings', (tester) async {
+      await pumpWith(
+        tester,
+        const [],
+        access: const ReminderAccess(notifications: true, exact: true, fullScreen: false),
+      );
+
+      final grid = tester.getRect(find.byKey(const Key('grid')));
+      await tester.tapAt(Offset(grid.left + GridMetrics.gutter + 30, grid.top + 200));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remind'));
+      await tester.pumpAndSettle();
+      expect(find.text('Allow it in Settings'), findsOneWidget);
+
+      await tester.tap(find.text('None'));
+      await tester.pumpAndSettle();
+      expect(find.text('Allow it in Settings'), findsNothing);
+      await tester.tap(find.text('5 min before'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('This reminder will not open full screen while the phone is locked.'),
+        findsOneWidget,
+      );
+      expect(find.text('Allow it in Settings'), findsOneWidget);
+    });
+
+    testWidgets('a routine can be deleted from any of its times', (tester) async {
+      final start = visibleStart();
+      await pumpWith(
+        tester,
+        [
+          Ticket(
+            key: 'series:4:${start.millisecondsSinceEpoch}',
+            title: 'Gym',
+            startsAt: start,
+            originalStart: start,
+            durationMinutes: 60,
+            seriesId: 4,
+          ),
+        ],
+        routines: [
+          Series(
+            id: 4,
+            title: 'Gym',
+            startMinutes: Days.minutesOf(start),
+            durationMinutes: 60,
+            weekdays: Weekdays.bitFor(start),
+            startsOn: _week,
+            createdAt: _week,
+          ),
+        ],
+      );
+
+      await tester.tap(find.text('Gym'));
+      await tester.pumpAndSettle();
+      final delete = find.text('Delete routine');
+      await tester.ensureVisible(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Every time goes'), findsOneWidget);
+      expect(find.text('Skip this time'), findsOneWidget);
+      await tester.tap(find.text('Delete routine').last);
+      await tester.pumpAndSettle();
+
+      expect(recorder!.deletedSeries, 4);
+      expect(find.textContaining('Every time goes'), findsNothing);
+      expect(find.text('Gym deleted'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('zoom', () {
+    Future<void> pinch(WidgetTester tester, Offset a, Offset b, Offset toA, Offset toB) async {
+      final one = await tester.startGesture(a, pointer: 7);
+      final two = await tester.startGesture(b, pointer: 8);
+      for (var i = 1; i <= 10; i++) {
+        await one.moveTo(Offset.lerp(a, toA, i / 10)!);
+        await two.moveTo(Offset.lerp(b, toB, i / 10)!);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await one.up();
+      await two.up();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('pinching the hours shut fits the whole day on screen', (tester) async {
+      await _pumpCalendar(tester);
+      final grid = tester.getRect(find.byKey(const Key('grid')));
+      final x = grid.left + GridMetrics.gutter + 80;
+      expect(tester.getRect(find.text('23:00')).top, greaterThan(grid.bottom));
+
+      await pinch(
+        tester,
+        Offset(x, grid.top + 150),
+        Offset(x, grid.top + 550),
+        Offset(x, grid.top + 340),
+        Offset(x, grid.top + 360),
+      );
+
+      final late = tester.getRect(find.text('23:00'));
+      final early = tester.getRect(find.text('01:00'));
+      expect(late.bottom, lessThanOrEqualTo(grid.bottom));
+      expect(early.top, greaterThanOrEqualTo(grid.top));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('with all seven days across, a pull still turns the week', (tester) async {
+      final nav = await _pumpCalendar(tester);
+      final grid = tester.getRect(find.byKey(const Key('grid')));
+      final y = grid.center.dy;
+
+      await pinch(
+        tester,
+        Offset(grid.left + 90, y),
+        Offset(grid.right - 20, y),
+        Offset(grid.center.dx - 20, y),
+        Offset(grid.center.dx + 20, y),
+      );
+      expect(nav.lens.value.span, closeTo(7, 0.01));
+
+      await _pull(tester, -400);
+      expect(nav.week, Days.addDays(_week, 7));
+
+      await _pull(tester, 400);
+      expect(nav.week, _week);
+    });
+
+    testWidgets('one day across rests on a whole day, and a fling turns exactly one', (tester) async {
+      final nav = await _pumpCalendar(tester);
+      final grid = tester.getRect(find.byKey(const Key('grid')));
+      final y = grid.center.dy;
+      final cx = grid.left + GridMetrics.gutter + 60;
+
+      bool onDay(double start) => (start - start.roundToDouble()).abs() < 0.001;
+
+      await pinch(
+        tester,
+        Offset(cx - 30, y),
+        Offset(cx + 30, y),
+        Offset(grid.left + GridMetrics.gutter + 4, y),
+        Offset(grid.right - 4, y),
+      );
+      expect(nav.lens.value.span, closeTo(1, 0.01));
+      expect(onDay(nav.lens.value.start), isTrue, reason: 'rests at ${nav.lens.value.start}');
+
+      final day = nav.lens.value.start.round();
+      await tester.fling(find.byKey(const Key('grid')), const Offset(-300, 0), 4000);
+      await tester.pumpAndSettle();
+      expect(nav.lens.value.start, closeTo(day + 1, 0.001));
+
+      await pinch(
+        tester,
+        Offset(grid.left + GridMetrics.gutter + 10, y),
+        Offset(grid.right - 10, y),
+        Offset(cx - 20, y),
+        Offset(cx + 20, y),
+      );
+      expect(nav.lens.value.span, isNot(closeTo(1, 0.01)));
+      final start = nav.lens.value.start;
+      expect(onDay(start) || nav.lens.value.start + nav.lens.value.span >= 6.999, isTrue,
+          reason: 'rests at $start');
+    });
+  });
+
+  group('reminder screen', () {
+    final payload = ReminderPayload(
+      key: 'block:5',
+      title: 'Dinner with Dana',
+      startsAt: DateTime.now().add(const Duration(minutes: 9, seconds: 30)),
+      durationMinutes: 90,
+      lead: 10,
+      inkId: 'wine',
+      iconId: 'heart',
+      placeId: 2,
+      placeTitle: 'Café Noir',
+    );
+
+    Future<void> open(WidgetTester tester, {bool reduced = false}) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: child!,
+            ),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: TextButton(
+                    onPressed: () => Navigator.of(context).push(ReminderScreen.route(payload)),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('names the event, counts down, and Dismiss closes it', (tester) async {
+      await open(tester);
+
+      expect(find.text('Dinner with Dana'), findsOneWidget);
+      expect(find.text('in 10 min'), findsOneWidget);
+      expect(find.textContaining('REMINDER · 10 MIN BEFORE'), findsOneWidget);
+      expect(find.bySemanticsLabel('Directions to Café Noir'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('Dismiss'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Dinner with Dana'), findsNothing);
+      expect(find.text('open'), findsOneWidget);
+    });
+
+    testWidgets('holds still under reduced motion', (tester) async {
+      await open(tester, reduced: true);
+      expect(find.text('Dinner with Dana'), findsOneWidget);
+      // Nothing drifts or rings: the only frames left are the clock's.
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.bySemanticsLabel('Snooze 10 minutes'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Dinner with Dana'), findsNothing);
     });
   });
 
@@ -491,10 +781,7 @@ void main() {
     expect(find.text('MARK'), findsOneWidget);
     await close();
 
-    await tester.tap(find.bySemanticsLabel('New event'));
-    await tester.pumpAndSettle();
-    expect(find.text('New event'), findsWidgets);
-    await close();
+    expect(find.bySemanticsLabel('New event'), findsNothing);
   });
 
   group('time picker', () {

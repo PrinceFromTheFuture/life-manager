@@ -19,6 +19,7 @@ Future<void> showSetStamp(
   required String exercise,
   required int weightG,
   required int reps,
+  String? line,
 }) {
   if (MediaQuery.disableAnimationsOf(context)) return Future<void>.value();
 
@@ -34,6 +35,7 @@ Future<void> showSetStamp(
         exercise: exercise,
         weightG: weightG,
         reps: reps,
+        line: line,
       ),
     ),
   );
@@ -44,11 +46,13 @@ class _SetStamp extends StatefulWidget {
     required this.exercise,
     required this.weightG,
     required this.reps,
+    this.line,
   });
 
   final String exercise;
   final int weightG;
   final int reps;
+  final String? line;
 
   @override
   State<_SetStamp> createState() => _SetStampState();
@@ -138,7 +142,8 @@ class _SetStampState extends State<_SetStamp>
                               ),
                               const SizedBox(height: Space.xs),
                               Text(
-                                '${Load.format(widget.weightG)}  ×  ${widget.reps}',
+                                widget.line ??
+                                    '${Load.format(widget.weightG)}  ×  ${widget.reps}',
                                 style: Type.monoBold.copyWith(
                                   color: palette.print,
                                   fontSize: 18,

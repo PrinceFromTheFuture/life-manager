@@ -15,6 +15,7 @@ import 'package:shopping_list/apps/calendar/ui/drawer/event_session.dart';
 import 'package:shopping_list/apps/calendar/ui/drawer/ink_view.dart';
 import 'package:shopping_list/apps/calendar/ui/drawer/place_form_view.dart';
 import 'package:shopping_list/apps/calendar/ui/drawer/place_view.dart';
+import 'package:shopping_list/apps/calendar/ui/drawer/remind_view.dart';
 import 'package:shopping_list/apps/calendar/ui/drawer/repeat_view.dart';
 import 'package:shopping_list/apps/calendar/ui/drawer/time_picker_view.dart';
 import 'package:shopping_list/apps/calendar/ui/night.dart';
@@ -82,6 +83,7 @@ Future<void> showRoutinesDrawer(BuildContext context) {
           onNew: () {
             final start = _nextSlot();
             session = EventSession.create(host: context, controller: controller, startsAt: start)
+              ..newRoutine = true
               ..repeat = const RepeatRule().withFreq(RepeatFreq.weekly, start);
             MultiViewDrawer.of(inner).push('form');
           },
@@ -181,6 +183,10 @@ Map<String, DrawerView> _sessionViews(
       },
     ),
     'repeat': DrawerView(builder: (_) => RepeatView(session: session())),
+    'remind': DrawerView(builder: (_) => RemindView(session: session())),
+    'deleteRoutine': DrawerView(
+      builder: (_) => DeleteRoutineView(session: session(), onDone: onDone),
+    ),
     'ink': DrawerView(
       builder: (_) {
         final s = session();

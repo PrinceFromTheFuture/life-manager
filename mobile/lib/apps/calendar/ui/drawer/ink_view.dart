@@ -41,7 +41,7 @@ class InkGrid extends StatelessWidget {
         for (final ink in StampInk.all)
           _Pad(
             label: ink.label,
-            color: ink.dark,
+            color: Night.deep(ink),
             selected: selected == ink.id,
             onTap: () => onPick(ink.id),
           ),
@@ -137,11 +137,11 @@ class MarkGrid extends StatelessWidget {
             width: 48,
             height: 48,
             decoration: BoxDecoration(
-              color: on ? (ink ?? Night.bone) : Night.well,
+              color: on ? (ink ?? Night.graphite) : Night.well,
               borderRadius: const BorderRadius.all(Radius.circular(14)),
             ),
             child: Center(
-              child: AppIcon(icon, size: 22, color: on ? Night.ink : Night.bone),
+              child: AppIcon(icon, size: 22, color: on ? Night.onInk : Night.bone),
             ),
           ),
         ),
@@ -204,7 +204,7 @@ class InkView extends StatelessWidget {
                     const DrawerLabel('Mark'),
                     MarkGrid(
                       selected: mark(),
-                      ink: current == null ? null : StampInk.byId(current).dark,
+                      ink: current == null ? null : Night.deep(StampInk.byId(current)),
                       allowNone: true,
                       onPick: onMark,
                     ),

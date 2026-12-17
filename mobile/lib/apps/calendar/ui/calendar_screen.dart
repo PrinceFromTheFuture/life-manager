@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -81,21 +79,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
 
   /// "+" lands on the next half hour today when today is in view, otherwise
   /// at nine on the first day the grid shows.
-  Future<void> _create(BuildContext context) async {
-    unawaited(HapticFeedback.lightImpact());
-    final now = DateTime.now();
-    final lens = _nav.lens.value;
-    final todayIndex = Days.between(_nav.week, now);
-    DateTime start;
-    if (todayIndex >= 0 && todayIndex < 7 && lens.shows(todayIndex)) {
-      final minutes = ((Days.minutesOf(now) ~/ 30) + 1) * 30;
-      start = Days.atMinutes(now, minutes.clamp(0, 24 * 60 - 60));
-    } else {
-      start = Days.atMinutes(Days.addDays(_nav.week, lens.firstDay), 9 * 60);
-    }
-    await showEventDrawer(context, startsAt: start);
-  }
-
   List<int> _loads(DateTime week) =>
       dayLoads(week, ref.watch(weekTicketsProvider(week)).valueOrNull ?? const []);
 
@@ -111,7 +94,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
       child: Builder(
         builder: (context) => Scaffold(
           backgroundColor: Night.ground,
-          floatingActionButton: _AddButton(onTap: () => _create(context)),
           // Every horizontal drag on this screen belongs to the calendar —
           // the strip and the grid claim theirs first, and this soaks up the
           // rest so the life shell never pages out from under a week.
@@ -139,9 +121,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
-                      GridMetrics.gutter - Space.sm,
+                      GridMetrics.gutter,
                       0,
-                      Space.sm,
+                      0,
                       Space.xs,
                     ),
                     child: WeekStrip(
@@ -323,38 +305,6 @@ class _TodayPill extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 7),
             child: Text('Today', style: Type.item.copyWith(fontSize: 14, color: Night.bone)),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AddButton extends StatelessWidget {
-  const _AddButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'New event',
-      child: Material(
-        color: Night.bone,
-        shape: const CircleBorder(),
-        elevation: 0,
-        shadowColor: Colors.black,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: const SizedBox(
-            width: 58,
-            height: 58,
-            child: Center(
-              child: AppIcon(SolarIcons.AddCircle, size: 28, color: Night.ink),
-            ),
           ),
         ),
       ),

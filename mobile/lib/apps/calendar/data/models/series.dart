@@ -1,3 +1,5 @@
+import 'package:shopping_list/apps/calendar/data/models/reminder.dart';
+
 /// How a registered event repeats.
 enum SeriesFreq { daily, weekly, monthly }
 
@@ -16,6 +18,7 @@ class Series {
     required this.startsOn,
     this.endsOn,
     this.active = true,
+    this.reminder = Reminder.standard,
     required this.createdAt,
   });
 
@@ -40,6 +43,9 @@ class Series {
   final DateTime startsOn;
   final DateTime? endsOn;
   final bool active;
+
+  /// Every occurrence's reminders, moved ones included.
+  final Reminder reminder;
   final DateTime createdAt;
 
   factory Series.fromMap(Map<String, Object?> m) => Series(
@@ -60,6 +66,7 @@ class Series {
             ? null
             : DateTime.fromMillisecondsSinceEpoch(m['ends_on']! as int),
         active: (m['active'] as int? ?? 1) == 1,
+        reminder: Reminder.decode(m['reminders']),
         createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at']! as int),
       );
 
@@ -76,6 +83,7 @@ class Series {
         'starts_on': startsOn.millisecondsSinceEpoch,
         'ends_on': endsOn?.millisecondsSinceEpoch,
         'active': active ? 1 : 0,
+        'reminders': reminder.encode(),
         'created_at': createdAt.millisecondsSinceEpoch,
       };
 
@@ -94,6 +102,7 @@ class Series {
     DateTime? endsOn,
     bool clearEndsOn = false,
     bool? active,
+    Reminder? reminder,
   }) =>
       Series(
         id: id ?? this.id,
@@ -108,6 +117,7 @@ class Series {
         startsOn: startsOn ?? this.startsOn,
         endsOn: clearEndsOn ? null : (endsOn ?? this.endsOn),
         active: active ?? this.active,
+        reminder: reminder ?? this.reminder,
         createdAt: createdAt,
       );
 }

@@ -34,6 +34,24 @@ class AccountViewDao {
     return rows.first['active_view_id'] as int?;
   }
 
+  /// True when view totals deduct credit charges still on the open statement.
+  Future<bool> realBalances() async {
+    final rows = await _db.query(
+      'account_view_state',
+      columns: ['real_balances'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return false;
+    return (rows.first['real_balances'] as int? ?? 0) != 0;
+  }
+
+  Future<void> setRealBalances(bool real) => _db.update(
+        'account_view_state',
+        {'real_balances': real ? 1 : 0},
+        where: 'id = ?',
+        whereArgs: [1],
+      );
+
   /// [id] null means All — every live account, no group.
   Future<void> setActive(int? id) => _db.insert(
         'account_view_state',

@@ -10,17 +10,18 @@ import 'package:shopping_list/apps/receipts/ui/widgets/sheet_parts.dart';
 import 'package:shopping_list/core/design/paper_snack.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
-import 'package:shopping_list/core/design/widgets/inset_drawer.dart';
+import 'package:shopping_list/core/design/widgets/multi_view_drawer.dart';
 
 /// The two setup actions that almost never happen, so they do not live as
 /// separate keys on the accounts page. One New button opens this chooser.
 Future<void> openNewFinanceDrawer(BuildContext context) async {
-  final accountId = await showInsetDrawer<int>(
+  final accountId = await showMultiViewDrawer<int>(
     context: context,
-    primary: (_) => const _NewThingChooser(),
+    initial: 'new',
     views: {
-      'account': (_) => const _AddAccountDrawer(),
-      'method': (_) => const _PickAccountDrawer(),
+      'new': const DrawerView(builder: _buildNew),
+      'account': const DrawerView(builder: _buildAccount),
+      'method': const DrawerView(builder: _buildMethod),
     },
   );
   if (accountId == null || !context.mounted) return;
@@ -29,17 +30,25 @@ Future<void> openNewFinanceDrawer(BuildContext context) async {
 
 /// The two setup actions that almost never happen, so they do not live on the
 /// accounts page itself.
+Widget _buildNew(BuildContext context) => const _NewThingChooser();
+
+Widget _buildAccount(BuildContext context) => const _AddAccountDrawer();
+
+Widget _buildMethod(BuildContext context) => const _PickAccountDrawer();
+
 Future<void> openAddAccountDrawer(BuildContext context) {
-  return showInsetDrawer<void>(
+  return showMultiViewDrawer<void>(
     context: context,
-    primary: (_) => const _AddAccountDrawer(),
+    initial: 'account',
+    views: {'account': const DrawerView(builder: _buildAccount)},
   );
 }
 
 Future<void> openAddPaymentMethodDrawer(BuildContext context) async {
-  final accountId = await showInsetDrawer<int>(
+  final accountId = await showMultiViewDrawer<int>(
     context: context,
-    primary: (_) => const _PickAccountDrawer(),
+    initial: 'method',
+    views: {'method': const DrawerView(builder: _buildMethod)},
   );
   if (accountId == null || !context.mounted) return;
   await PaymentMethodSheet.open(context, accountId: accountId);
@@ -50,40 +59,34 @@ class _NewThingChooser extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.thermal;
-    final scope = DrawerScope.of(context);
+    final drawer = MultiViewDrawer.of(context);
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.md),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'New',
-            style: Type.display.copyWith(fontSize: 22, color: palette.print),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const DrawerViewHeader(title: 'New'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _ChooserRow(
+                icon: SolarIcons.SafeCircle,
+                title: 'Account',
+                caption: 'Bank, cash, a card you own.',
+                onTap: () => drawer.push('account'),
+              ),
+              _ChooserRow(
+                icon: SolarIcons.Card,
+                title: 'Payment method',
+                caption: 'A way of paying from an account.',
+                onTap: () => drawer.push('method'),
+              ),
+            ],
           ),
-          const SizedBox(height: Space.xs),
-          Text(
-            'An account is where money sits. A payment method is a way of '
-            'reaching one.',
-            style: Type.caption.copyWith(color: palette.faded),
-          ),
-          const SizedBox(height: Space.lg),
-          _ChooserRow(
-            icon: SolarIcons.SafeCircle,
-            title: 'Account',
-            caption: 'Bank, cash, a card you own.',
-            onTap: () => scope.open('account'),
-          ),
-          _ChooserRow(
-            icon: SolarIcons.Card,
-            title: 'Payment method',
-            caption: 'A way of paying from an account.',
-            onTap: () => scope.open('method'),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -189,26 +192,18 @@ class _AddAccountDrawerState extends ConsumerState<_AddAccountDrawer> {
   Widget build(BuildContext context) {
     final palette = context.thermal;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, 0),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (DrawerScope.of(context).isSecondary)
-            const DrawerViewHeader(title: 'New account')
-          else ...[
-            Text(
-              'New account',
-              style: Type.display.copyWith(fontSize: 22, color: palette.print),
-            ),
-            const SizedBox(height: Space.xs),
-          ],
-          Text(
-            'Where the money actually sits. Ways of paying hang off it later.',
-            style: Type.caption.copyWith(color: palette.faded),
-          ),
-          const SizedBox(height: Space.lg),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const DrawerViewHeader(title: 'New account'),
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
           SheetBlock(
             label: 'NAME',
             child: SheetField(
@@ -271,8 +266,11 @@ class _AddAccountDrawerState extends ConsumerState<_AddAccountDrawer> {
               ),
             ),
           ],
-        ],
-      ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -290,39 +288,34 @@ class _PickAccountDrawer extends ConsumerWidget {
         .where((a) => a.archivedAt == null)
         .toList();
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.md),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (DrawerScope.of(context).isSecondary)
-            const DrawerViewHeader(title: 'New payment method')
-          else ...[
-            Text(
-              'New payment method',
-              style: Type.display.copyWith(fontSize: 22, color: palette.print),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const DrawerViewHeader(title: 'New payment method'),
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'DRAWS ON',
+                  style: Type.eyebrow.copyWith(color: palette.faded),
+                ),
+                const SizedBox(height: Space.sm),
+                if (accounts.isEmpty)
+                  Text(
+                    'Add an account first. A card has to hang off something.',
+                    style: Type.body.copyWith(color: palette.faded),
+                  )
+                else
+                  for (final account in accounts) _AccountPick(account: account),
+              ],
             ),
-            const SizedBox(height: Space.xs),
-          ],
-          Text(
-            'A way of reaching an account. Not an account itself.',
-            style: Type.caption.copyWith(color: palette.faded),
           ),
-          const SizedBox(height: Space.lg),
-          Text('DRAWS ON', style: Type.eyebrow.copyWith(color: palette.faded)),
-          const SizedBox(height: Space.sm),
-          if (accounts.isEmpty)
-            Text(
-              'Add an account first. A card has to hang off something.',
-              style: Type.body.copyWith(color: palette.faded),
-            )
-          else
-            for (final account in accounts) ...[
-              _AccountPick(account: account),
-            ],
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

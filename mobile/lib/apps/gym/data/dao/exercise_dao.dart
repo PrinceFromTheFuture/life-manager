@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import 'package:shopping_list/apps/gym/data/models/exercise.dart';
+import 'package:shopping_list/apps/gym/data/models/muscle.dart';
 import 'package:shopping_list/core/util/normalize.dart';
 
 class ExerciseDao {
@@ -69,12 +70,33 @@ class ExerciseDao {
     required int id,
     required int weightG,
     required int reps,
+    int durationS = 0,
+    int distanceM = 0,
+    int heightMm = 0,
   }) =>
       _db.update(
         'gym_exercises',
-        {'last_weight_g': weightG, 'last_reps': reps},
+        {
+          'last_weight_g': weightG,
+          'last_reps': reps,
+          'last_duration_s': durationS,
+          'last_distance_m': distanceM,
+          'last_height_mm': heightMm,
+        },
         where: 'id = ?',
         whereArgs: [id],
+      );
+
+  Future<void> saveProfile(Exercise exercise) => _db.update(
+        'gym_exercises',
+        {
+          'name': cleanName(exercise.name),
+          'kind': exercise.kind.code,
+          'muscles': writeMuscles(exercise.muscles),
+          'muscles_secondary': writeMuscles(exercise.secondary),
+        },
+        where: 'id = ?',
+        whereArgs: [exercise.id],
       );
 
   Future<void> delete(int id) =>

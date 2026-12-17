@@ -8,8 +8,10 @@ import 'package:shopping_list/apps/calendar/data/calendar_repository.dart';
 import 'package:shopping_list/apps/calendar/data/expand/days.dart';
 import 'package:shopping_list/apps/calendar/data/models/block.dart';
 import 'package:shopping_list/apps/calendar/data/models/place.dart';
+import 'package:shopping_list/apps/calendar/data/models/reminder.dart';
 import 'package:shopping_list/apps/calendar/data/models/series.dart';
 import 'package:shopping_list/apps/calendar/data/models/ticket.dart';
+import 'package:shopping_list/apps/calendar/data/upcoming.dart';
 import 'package:shopping_list/core/activity/providers.dart';
 import 'package:shopping_list/core/providers.dart';
 import 'package:shopping_list/core/settings/api_keys.dart';
@@ -68,6 +70,17 @@ final seriesProvider = FutureProvider<List<Series>>((ref) {
 final todayTicketsProvider = FutureProvider<List<Ticket>>((ref) {
   ref.watch(calendarTickProvider);
   return ref.watch(calendarRepositoryProvider).today();
+});
+
+/// The coming week from midnight, so what is under way is still in it.
+/// Readers drop what has ended by their own clock; see [Upcoming.after].
+final upcomingTicketsProvider = FutureProvider<List<Ticket>>((ref) {
+  ref.watch(calendarTickProvider);
+  final now = DateTime.now();
+  return ref.watch(calendarRepositoryProvider).ticketsOn(
+        from: Days.startOfDay(now),
+        to: now.add(Upcoming.horizon),
+      );
 });
 
 class CalendarController {
@@ -139,6 +152,7 @@ class CalendarController {
     String? note,
     String? inkId,
     String? iconId,
+    Reminder reminder = Reminder.standard,
   }) async {
     final saved = await _repo.addBlock(
       Block(
@@ -149,6 +163,7 @@ class CalendarController {
         note: note,
         inkId: inkId,
         iconId: iconId,
+        reminder: reminder,
         createdAt: DateTime.now(),
       ),
     );

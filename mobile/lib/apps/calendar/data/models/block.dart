@@ -1,3 +1,5 @@
+import 'package:shopping_list/apps/calendar/data/models/reminder.dart';
+
 /// An on-the-fly event. One ticket, no series, no overrides.
 class Block {
   const Block({
@@ -9,6 +11,7 @@ class Block {
     this.note,
     this.inkId,
     this.iconId,
+    this.reminder = Reminder.standard,
     required this.createdAt,
   });
 
@@ -20,6 +23,7 @@ class Block {
   final String? note;
   final String? inkId;
   final String? iconId;
+  final Reminder reminder;
   final DateTime createdAt;
 
   DateTime get endsAt => startsAt.add(Duration(minutes: durationMinutes));
@@ -33,6 +37,7 @@ class Block {
         note: m['note'] as String?,
         inkId: m['ink_id'] as String?,
         iconId: m['icon_id'] as String?,
+        reminder: Reminder.decode(m['reminders']),
         createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at']! as int),
       );
 
@@ -45,6 +50,7 @@ class Block {
         'note': note,
         'ink_id': inkId,
         'icon_id': iconId,
+        'reminders': reminder.encode(),
         'created_at': createdAt.millisecondsSinceEpoch,
       };
 
@@ -61,6 +67,7 @@ class Block {
     bool clearInk = false,
     String? iconId,
     bool clearIcon = false,
+    Reminder? reminder,
   }) =>
       Block(
         id: id ?? this.id,
@@ -71,6 +78,7 @@ class Block {
         note: clearNote ? null : (note ?? this.note),
         inkId: clearInk ? null : (inkId ?? this.inkId),
         iconId: clearIcon ? null : (iconId ?? this.iconId),
+        reminder: reminder ?? this.reminder,
         createdAt: createdAt,
       );
 }

@@ -2,16 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutty_solar_icons/solar_icons_flutter.dart';
 
-import 'package:shopping_list/apps/receipts/data/expense_repository.dart';
-import 'package:shopping_list/apps/receipts/data/models/account_view.dart';
 import 'package:shopping_list/apps/receipts/state/providers.dart';
 import 'package:shopping_list/apps/receipts/ui/accounts/accounts_screen.dart';
 import 'package:shopping_list/apps/receipts/ui/accountant_queue_screen.dart';
 import 'package:shopping_list/apps/receipts/ui/accounts/accounts_setup_drawer.dart';
-import 'package:shopping_list/apps/receipts/ui/accounts/change_chip.dart';
 import 'package:shopping_list/apps/receipts/ui/accounts/income_sheet.dart';
 import 'package:shopping_list/apps/receipts/ui/accounts/transfer_sheet.dart';
-import 'package:shopping_list/apps/receipts/ui/accounts/views_drawer.dart';
 import 'package:shopping_list/apps/receipts/ui/expense_list_screen.dart';
 import 'package:shopping_list/apps/receipts/ui/expense_sheet.dart';
 import 'package:shopping_list/apps/receipts/ui/manage_lookups_screen.dart';
@@ -23,7 +19,6 @@ import 'package:shopping_list/apps/home/ui/home_palette.dart';
 import 'package:shopping_list/core/design/paper_snack.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
-import 'package:shopping_list/core/design/widgets/count_up_money.dart';
 import 'package:shopping_list/core/design/widgets/night_plate.dart';
 import 'package:shopping_list/core/util/money.dart';
 
@@ -31,8 +26,8 @@ import 'package:shopping_list/core/util/money.dart';
 ///
 /// The shell owns the app bar, the divider tabs and the one primary plate at
 /// the bottom; each section owns only its own body. The summary line between
-/// the tabs and the body is the shell's too, because every section has exactly
-/// one headline number and it belongs in the same place on all of them.
+/// the tabs and the body is the shell's too, except Accounts, whose balance
+/// scrolls away with the cards so the ledger can use the screen.
 class ReceiptsShell extends ConsumerStatefulWidget {
   const ReceiptsShell({super.key});
 
@@ -182,107 +177,11 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return switch (index) {
-      ReceiptsShell.accounts => const _AccountsSummary(),
+      ReceiptsShell.accounts => const SizedBox.shrink(),
       ReceiptsShell.recurring => const _RecurringSummary(),
       ReceiptsShell.stats => const StatsSummary(),
       _ => const MonthSelector(),
     };
-  }
-}
-
-/// What you have, and what the cards are about to take.
-///
-/// The headline is the total of whichever view is active, and tapping it is how
-/// you change view. The number and the carousel below it have to agree: a
-/// headline that always summed every account would contradict the passbooks on
-/// screen the moment a view was in use.
-class _AccountsSummary extends ConsumerWidget {
-  const _AccountsSummary();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.thermal;
-    final all = ref.watch(accountStandingsProvider).valueOrNull;
-    final views = ref.watch(accountViewsProvider).valueOrNull ?? const [];
-    final activeId = ref.watch(activeAccountViewIdProvider).valueOrNull;
-    final view = viewById(views, activeId);
-
-    // Retired accounts are still listed below, but they are not money you have
-    // — leaving them in the headline would overstate it every month.
-    final standings = all == null
-        ? null
-        : standingsInView(all, view, forHeadline: true);
-
-    final onHand =
-        standings?.fold<int>(0, (sum, s) => sum + s.balanceMinor) ?? 0;
-    final today =
-        standings?.fold<int>(0, (sum, s) => sum + s.todayDeltaMinor) ?? 0;
-    final label = view == null ? 'ON HAND' : view.name.toUpperCase();
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Space.lg,
-        Space.xl + 10,
-        Space.lg,
-        Space.xl + 10,
-      ),
-      child: Semantics(
-        button: true,
-        label: 'View: ${view?.name ?? AccountView.allLabel}. Change view.',
-        child: InkWell(
-          onTap: () => openAccountViewsDrawer(context),
-          child: SizedBox(
-            width: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Type.eyebrow.copyWith(color: palette.faded),
-                      ),
-                    ),
-                    const SizedBox(width: Space.xs),
-                    const SolarIcon(
-                      SolarIcons.AltArrowDown,
-                      weight: SolarIconWeight.linear,
-                      size: 14,
-                      color: HomePalette.mist,
-                    ),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: Space.xs),
-                  child: standings == null
-                      ? Text(
-                          '—',
-                          style: Type.totalDisplay.copyWith(
-                            color: palette.print,
-                            fontSize: 48,
-                            fontFamily: Fonts.display,
-                          ),
-                        )
-                      : CountUpMoney(
-                          amountMinor: onHand,
-                          style: Type.totalDisplay.copyWith(
-                            color: palette.print,
-                            fontFamily: Fonts.display,
-                            fontSize: 48,
-                          ),
-                        ),
-                ),
-                if (standings != null)
-                  ChangeChip(deltaMinor: today, balanceMinor: onHand),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

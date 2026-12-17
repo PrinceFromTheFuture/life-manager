@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutty_solar_icons/solar_icons_flutter.dart';
 
+import 'package:shopping_list/apps/home/ui/home_palette.dart';
 import 'package:shopping_list/apps/receipts/data/expense_repository.dart';
 import 'package:shopping_list/apps/receipts/data/finance/ledger.dart';
 import 'package:shopping_list/apps/receipts/data/models/account_view.dart';
 import 'package:shopping_list/apps/receipts/state/providers.dart';
 import 'package:shopping_list/apps/receipts/ui/accounts/account_detail_screen.dart';
 import 'package:shopping_list/apps/receipts/ui/accounts/accounts_setup_drawer.dart';
+import 'package:shopping_list/apps/receipts/ui/accounts/change_chip.dart';
 import 'package:shopping_list/apps/receipts/ui/accounts/glass_passbook.dart';
 import 'package:shopping_list/apps/receipts/ui/accounts/ledger_entry_row.dart';
+import 'package:shopping_list/apps/receipts/ui/accounts/views_drawer.dart';
 import 'package:shopping_list/core/design/theme.dart';
 import 'package:shopping_list/core/design/tokens.dart';
+import 'package:shopping_list/core/design/widgets/count_up_money.dart';
 
 /// What you have, as frosted passbook pages with the ledger of the page
 /// you are looking at printed underneath.
@@ -47,73 +52,200 @@ class _AccountsSectionState extends ConsumerState<AccountsSection> {
       if (_pages.hasClients) _pages.jumpToPage(0);
     });
 
-    return standings.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(Space.lg),
-          child: Text('$e', style: Type.caption.copyWith(color: palette.faded)),
-        ),
-      ),
-      data: (all) {
-        final items = standingsInView(all, view, forHeadline: false);
-        if (items.isEmpty) {
-          return view == null ? const _NoAccounts() : const _EmptyView();
-        }
-        final index = _page.clamp(0, items.length - 1);
-        final selected = items[index];
-        final reduce = MediaQuery.disableAnimationsOf(context);
-
-        return Column(
-          children: [
-            const SizedBox(height: Space.md),
-            _Enter(
-              reduce: reduce,
-              child: SizedBox(
-                height: 188,
-                child: PageView.builder(
-                  controller: _pages,
-                  padEnds: false,
-                  itemCount: items.length,
-                  onPageChanged: (i) => setState(() => _page = i),
-                  itemBuilder: (context, i) {
-                    return Padding(
-                      padding: EdgeInsets.only(
-                        left: i == 0 ? Space.lg : Space.sm,
-                        right: Space.sm,
-                      ),
-                      child: _StandingCard(standing: items[i]),
-                    );
-                  },
-                ),
-              ),
+    return CustomScrollView(
+      slivers: [
+        const SliverToBoxAdapter(child: _AccountsBalance()),
+        ...standings.when(
+          loading: () => const [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
             ),
-            if (items.length > 1) ...[
-              const SizedBox(height: Space.md),
-              _PageMarks(count: items.length, index: index),
-            ],
-            const SizedBox(height: Space.lg),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.lg),
-              child: Text(
-                'LEDGER',
-                style: Type.eyebrow.copyWith(color: palette.faded),
-              ),
-            ),
-            const SizedBox(height: Space.sm),
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: reduce ? Duration.zero : Motion.settle,
-                switchInCurve: Motion.heat,
-                child: _AccountLedger(
-                  key: ValueKey('ledger-${selected.account.id}'),
-                  accountId: selected.account.id!,
+          ],
+          error: (e, _) => [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(Space.lg),
+                  child: Text(
+                    '$e',
+                    style: Type.caption.copyWith(color: palette.faded),
+                  ),
                 ),
               ),
             ),
           ],
-        );
-      },
+          data: (all) {
+            final items = standingsInView(all, view, forHeadline: false);
+            if (items.isEmpty) {
+              return [
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: view == null ? const _NoAccounts() : const _EmptyView(),
+                ),
+              ];
+            }
+            final index = _page.clamp(0, items.length - 1);
+            final selected = items[index];
+            final reduce = MediaQuery.disableAnimationsOf(context);
+
+            return [
+              SliverToBoxAdapter(
+                child: _Enter(
+                  reduce: reduce,
+                  child: SizedBox(
+                    height: 188,
+                    child: PageView.builder(
+                      controller: _pages,
+                      padEnds: false,
+                      itemCount: items.length,
+                      onPageChanged: (i) => setState(() => _page = i),
+                      itemBuilder: (context, i) {
+                        return Padding(
+                          padding: EdgeInsets.only(
+                            left: i == 0 ? Space.lg : Space.sm,
+                            right: Space.sm,
+                          ),
+                          child: _StandingCard(standing: items[i]),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              if (items.length > 1)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: Space.md),
+                    child: _PageMarks(count: items.length, index: index),
+                  ),
+                ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.lg,
+                    Space.lg,
+                    Space.lg,
+                    Space.sm,
+                  ),
+                  child: Text(
+                    'LEDGER',
+                    style: Type.eyebrow.copyWith(color: palette.faded),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: AnimatedSwitcher(
+                  duration: reduce ? Duration.zero : Motion.settle,
+                  switchInCurve: Motion.heat,
+                  child: _AccountLedger(
+                    key: ValueKey('ledger-${selected.account.id}'),
+                    accountId: selected.account.id!,
+                  ),
+                ),
+              ),
+            ];
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// What you have, and what the cards are about to take.
+///
+/// It scrolls with the cards. A headline pinned above them left the ledger a
+/// short strip at the bottom of the screen.
+class _AccountsBalance extends ConsumerWidget {
+  const _AccountsBalance();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.thermal;
+    final all = ref.watch(accountStandingsProvider).valueOrNull;
+    final views = ref.watch(accountViewsProvider).valueOrNull ?? const [];
+    final activeId = ref.watch(activeAccountViewIdProvider).valueOrNull;
+    final view = viewById(views, activeId);
+
+    // Retired accounts are still listed below, but they are not money you have.
+    final standings = all == null
+        ? null
+        : standingsInView(all, view, forHeadline: true);
+
+    final real = ref.watch(realBalancesProvider).valueOrNull ?? false;
+    final onHand = standings?.fold<int>(
+          0,
+          (sum, s) => sum + s.shownMinor(real: real),
+        ) ??
+        0;
+    final today =
+        standings?.fold<int>(0, (sum, s) => sum + s.todayDeltaMinor) ?? 0;
+    final label = view == null ? 'ON HAND' : view.name.toUpperCase();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Space.lg,
+        Space.xl,
+        Space.lg,
+        Space.lg,
+      ),
+      child: Semantics(
+        button: true,
+        label: 'View: ${view?.name ?? AccountView.allLabel}. Change view.',
+        child: InkWell(
+          onTap: () => openAccountViewsDrawer(context),
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Type.eyebrow.copyWith(color: palette.faded),
+                      ),
+                    ),
+                    const SizedBox(width: Space.xs),
+                    const SolarIcon(
+                      SolarIcons.AltArrowDown,
+                      weight: SolarIconWeight.linear,
+                      size: 14,
+                      color: HomePalette.mist,
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Space.xs),
+                  child: standings == null
+                      ? Text(
+                          '—',
+                          style: Type.totalDisplay.copyWith(
+                            color: palette.print,
+                            fontSize: 48,
+                            fontFamily: Fonts.display,
+                          ),
+                        )
+                      : CountUpMoney(
+                          amountMinor: onHand,
+                          style: Type.totalDisplay.copyWith(
+                            color: palette.print,
+                            fontFamily: Fonts.display,
+                            fontSize: 48,
+                          ),
+                        ),
+                ),
+                if (standings != null)
+                  ChangeChip(deltaMinor: today, balanceMinor: onHand),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -162,11 +294,13 @@ class _AccountLedger extends ConsumerWidget {
       ),
       data: (entries) {
         if (entries.isEmpty) return const _NoEntries();
-        return ListView.separated(
+        return Padding(
           padding: const EdgeInsets.only(bottom: Space.xxl),
-          itemCount: entries.length,
-          separatorBuilder: (context, index) => const SizedBox.shrink(),
-          itemBuilder: (context, i) => LedgerEntryRow(line: entries[i]),
+          child: Column(
+            children: [
+              for (final line in entries) LedgerEntryRow(line: line),
+            ],
+          ),
         );
       },
     );

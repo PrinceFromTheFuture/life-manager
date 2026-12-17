@@ -29,18 +29,52 @@ abstract final class Night {
 
   static const Color danger = Color(0xFFE5776B);
 
-  /// The ink an event is printed in: its own stamp, else its place's, else
-  /// bone. Night paper takes the light pads.
+  /// The ink an event is printed in: the deep tone of its own stamp, else of
+  /// its place's, else [graphite]. Every card is the same philosophy — a
+  /// deep fill under white type — whatever the pad.
   static Color inkOf(Ticket ticket, Place? place) {
-    if (ticket.inkId != null) return StampInk.byId(ticket.inkId).dark;
-    if (place != null) return place.ink.dark;
-    return bone;
+    if (ticket.inkId != null) return deep(StampInk.byId(ticket.inkId));
+    if (place != null) return deep(place.ink);
+    return graphite;
   }
 
-  static Color cardFill(Color ink) =>
-      Color.alphaBlend(ink.withValues(alpha: 0.20), tile);
+  /// An event nobody inked. Still deep, so it prints like the rest.
+  static const Color graphite = Color(0xFF4C4C55);
 
-  static Color cardEdge(Color ink) => ink.withValues(alpha: 0.9);
+  /// A pad's deep tone. Each is pitched to the same luminance rather than
+  /// the same lightness, so a mustard sits as deep as a violet and white type
+  /// holds about 6:1 on all of them.
+  static Color deep(StampInk ink) => _deep.putIfAbsent(ink.id, () => _deepen(ink.dark));
+
+  static final Map<String, Color> _deep = {};
+
+  static const double _deepLuminance = 0.115;
+
+  static Color _deepen(Color tone) {
+    final hsl = HSLColor.fromColor(tone);
+    final saturated = hsl.withSaturation((hsl.saturation * 1.3 + 0.06).clamp(0.0, 0.72));
+    var lo = 0.0;
+    var hi = 1.0;
+    for (var i = 0; i < 24; i++) {
+      final mid = (lo + hi) / 2;
+      if (saturated.withLightness(mid).toColor().computeLuminance() < _deepLuminance) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return saturated.withLightness(lo).toColor();
+  }
+
+  /// Type printed on an ink card.
+  static const Color onInk = Color(0xFFFFFFFF);
+
+  /// The foot of a card's fill: the same ink settling a little into the night.
+  static Color cardShade(Color ink) => Color.lerp(ink, ground, 0.16)!;
+
+  /// A card whose time has gone: the same fill sunk toward the night, still
+  /// opaque so the grid never shows through it.
+  static Color spent(Color ink) => Color.lerp(ink, ground, 0.58)!;
 }
 
 /// The shared night surface, finished for the calendar. Everything under it —

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutty_solar_icons/solar_icons_flutter.dart';
 
 import 'package:shopping_list/apps/home/ui/home_palette.dart';
 import 'package:shopping_list/core/design/theme.dart';
@@ -38,6 +39,32 @@ ThemeData nightTheme(ThemeData base) {
       focusedBorder: const OutlineInputBorder(
         borderRadius: BorderRadius.all(Radius.circular(14)),
         borderSide: BorderSide(color: HomePalette.bone, width: 2),
+      ),
+    ),
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (context) => const SolarIcon(
+        SolarIcons.AltArrowLeft,
+        weight: SolarIconWeight.linear,
+        color: HomePalette.bone,
+        size: 22,
+      ),
+      closeButtonIconBuilder: (context) => const SolarIcon(
+        SolarIcons.CloseCircle,
+        weight: SolarIconWeight.linear,
+        color: HomePalette.bone,
+        size: 22,
+      ),
+      drawerButtonIconBuilder: (context) => const SolarIcon(
+        SolarIcons.HamburgerMenu,
+        weight: SolarIconWeight.linear,
+        color: HomePalette.bone,
+        size: 22,
+      ),
+      endDrawerButtonIconBuilder: (context) => const SolarIcon(
+        SolarIcons.HamburgerMenu,
+        weight: SolarIconWeight.linear,
+        color: HomePalette.bone,
+        size: 22,
       ),
     ),
     appBarTheme: AppBarTheme(

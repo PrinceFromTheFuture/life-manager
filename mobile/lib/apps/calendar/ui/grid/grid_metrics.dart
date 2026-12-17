@@ -4,8 +4,13 @@ import 'package:flutter/animation.dart';
 abstract final class GridMetrics {
   // Layout.
   static const double gutter = 52;
-  static const double header = 56;
+
+  /// The rule between the week strip and the columns.
+  static const double rule = 1;
   static const double hourHeight = 72;
+
+  /// The floor before the whole day fits; the grid lowers it to its own
+  /// height over 24.
   static const double minHourHeight = 64;
   static const double maxHourHeight = 180;
 
