@@ -534,7 +534,12 @@ void main() {
       await _pumpCalendar(tester);
       final grid = tester.getRect(find.byKey(const Key('grid')));
       final x = grid.left + GridMetrics.gutter + 80;
-      expect(tester.getRect(find.text('23:00')).top, greaterThan(grid.bottom));
+      // Before the pinch the day does not fit: one end or the other is off
+      // screen. Which end depends on the time of day the grid opened on (it
+      // scrolls to now), so both are allowed.
+      final lateBefore = tester.getRect(find.text('23:00'));
+      final earlyBefore = tester.getRect(find.text('01:00'));
+      expect(lateBefore.bottom > grid.bottom || earlyBefore.top < grid.top, isTrue);
 
       await pinch(
         tester,
