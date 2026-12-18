@@ -11,12 +11,20 @@ import type { AccountantState, Expense, SyncRecord } from "../../../packages/con
 
 export const DELIVER = "accountant.deliver";
 
-export function needsDelivery(expense: Expense, deleted: boolean): boolean {
+export function needsDelivery(
+  expense: Expense,
+  deleted: boolean,
+  autoSince: number | null = config.accountantAutoSince,
+): boolean {
   if (deleted || !expense.isBusiness) return false;
   // Already handled by the phone's own tray before the server existed.
   if (expense.transmittedAt) return false;
   const status = expense.accountant?.status;
-  return status !== "sent" && status !== "failed";
+  if (status === "sent" || status === "failed" || status === "held") return false;
+  // Only new slips go by themselves. Anything dated before the cutoff is past
+  // history a phone synced up, and is sent only when asked (sendNow).
+  if (autoSince === null || !(expense.occurredAt >= autoSince)) return false;
+  return true;
 }
 
 export type DeskClient = {

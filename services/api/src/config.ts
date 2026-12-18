@@ -28,6 +28,10 @@ export const config = {
 
   // How long a business slip waits for its photo to arrive from the phone
   // before the accountant is sent a generated record instead.
+  // Business slips dated before this are never sent automatically (they were
+  // the history the phones brought with them); they can still be sent by hand.
+  // Unset means nothing is sent automatically at all.
+  accountantAutoSince: Number(optional("ACCOUNTANT_AUTO_SINCE", "0")) || null,
   receiptGraceMs: Number(optional("RECEIPT_GRACE_MINUTES", "240")) * 60_000,
 
   // Worker cadence.

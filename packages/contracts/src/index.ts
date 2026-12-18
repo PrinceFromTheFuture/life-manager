@@ -56,7 +56,7 @@ export interface PaymentMethod {
   updatedAt?: number;
 }
 
-export type AccountantStatus = "not_needed" | "pending" | "sent" | "failed";
+export type AccountantStatus = "not_needed" | "pending" | "sent" | "failed" | "held";
 
 export interface AccountantState {
   status: AccountantStatus;

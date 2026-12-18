@@ -8,6 +8,8 @@ process.env.SPINDLE_SECRET_KEY = Buffer.alloc(32, 7).toString("base64");
 process.env.GOOGLE_CLIENT_ID = "cid";
 process.env.GOOGLE_CLIENT_SECRET = "csecret";
 process.env.SPINDLE_PUBLIC_URL = "https://spindle.test";
+// Auto-delivery covers slips dated from 1 Oct 2026 in these tests.
+process.env.ACCOUNTANT_AUTO_SINCE = String(Date.UTC(2026, 9, 1));
 
 const { createServices } = await import("../src/services.ts");
 const { buildApp } = await import("../src/http.ts");
@@ -146,6 +148,29 @@ describe("sync", () => {
 });
 
 describe("accountant", () => {
+  test("past business slips a phone syncs up are not sent by themselves, but can be sent on purpose", async () => {
+    services.records.push(
+      [{ entity: "expense", uid: "old1", data: { occurredAt: Date.UTC(2026, 8, 17), amountMinor: 6_177, merchant: "Old sub", isBusiness: true, hasReceipt: false }, updatedAt: 1 }],
+      "device",
+    );
+    await services.jobs.tick();
+    expect(deskState.sent).toHaveLength(0);
+    expect(services.jobs.list().filter((j) => j.kind === "accountant.deliver")).toHaveLength(0);
+
+    // A held slip edited later stays held.
+    services.records.patch("expense", "old1", { accountant: { status: "held" } } as never);
+    services.records.push(
+      [{ entity: "expense", uid: "old1", data: { occurredAt: Date.UTC(2026, 8, 17), amountMinor: 6_200, merchant: "Old sub", isBusiness: true, hasReceipt: false }, updatedAt: 2 }],
+      "device",
+    );
+    await services.jobs.tick();
+    expect(deskState.sent).toHaveLength(0);
+
+    await services.accountant.sendNow("old1");
+    await services.jobs.tick();
+    expect(deskState.sent).toHaveLength(1);
+  });
+
   test("a business slip without a photo goes as a generated record", async () => {
     services.records.put("category", "cat", { name: "Office" }, { origin: "device" });
     services.records.push(
@@ -194,7 +219,7 @@ describe("accountant", () => {
 
   test("a disconnected desk delays without failing", async () => {
     deskState.desk.ready = false;
-    services.records.push([{ entity: "expense", uid: "b3", data: { occurredAt: 1, amountMinor: 1, isBusiness: true }, updatedAt: 1 }], "device");
+    services.records.push([{ entity: "expense", uid: "b3", data: { occurredAt: Date.now(), amountMinor: 1, isBusiness: true }, updatedAt: 1 }], "device");
     await services.jobs.tick();
     const data = services.records.get("expense", "b3")!.data;
     expect(data.accountant.status).toBe("pending");
