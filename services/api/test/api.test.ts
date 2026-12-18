@@ -331,6 +331,7 @@ describe("google", () => {
           items: [
             { id: "primary@x", summary: "Me", primary: true, accessRole: "owner", timeZone: "Asia/Jerusalem" },
             { id: "holidays", summary: "Holidays", accessRole: "reader" },
+            { id: "en.jewish#holiday@group.v.calendar.google.com", summary: "Holidays in Israel", accessRole: "reader" },
           ],
         });
       }

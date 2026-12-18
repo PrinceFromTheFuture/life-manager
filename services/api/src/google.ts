@@ -58,6 +58,15 @@ export class GoogleError extends Error {
   }
 }
 
+/**
+ * Google's public holiday calendars ("Holidays in Israel", "Jewish Holidays",
+ * …). Every account carries its own copy, so syncing them shows each holiday
+ * several times a day; they are left out entirely.
+ */
+export function isHolidayCalendar(calendarId: string): boolean {
+  return calendarId.endsWith("#holiday@group.v.calendar.google.com");
+}
+
 export function calendarUidFor(accountId: string, calendarId: string): string {
   return `gcal_${createHash("sha1").update(`${accountId}|${calendarId}`).digest("hex").slice(0, 16)}`;
 }
@@ -331,7 +340,9 @@ export class Google {
         nextPageToken?: string;
       }>(accountId, "GET", "/users/me/calendarList", { query: { maxResults: "250", ...(pageToken ? { pageToken } : {}) } });
       for (const item of page.items ?? []) {
-        if (item.deleted) continue;
+        // Not added to `seen`, so a holiday calendar synced before is dropped
+        // below, along with its events.
+        if (item.deleted || isHolidayCalendar(item.id)) continue;
         const uid = calendarUidFor(accountId, item.id);
         seen.add(uid);
         const data: Calendar = {
