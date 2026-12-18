@@ -29,13 +29,16 @@ class AppDatabase {
     required List<ModuleMigrations> modules,
     DatabaseFactory? factory,
     String? path,
+    bool singleInstance = true,
   }) async {
     final f = factory ?? databaseFactory;
     final dbPath = path ?? '${await f.getDatabasesPath()}/$fileName';
 
     final db = await f.openDatabase(
       dbPath,
-      options: OpenDatabaseOptions(onConfigure: _onConfigure),
+      // The background sync isolate passes false: it gets a connection of its
+      // own, so closing it can't close the app's connection to the same file.
+      options: OpenDatabaseOptions(onConfigure: _onConfigure, singleInstance: singleInstance),
     );
 
     // Sync's own tables travel with the shell, like core's: every module can
@@ -48,6 +51,9 @@ class AppDatabase {
   /// connection, before any migration runs.
   static Future<void> _onConfigure(Database db) async {
     await db.execute('PRAGMA foreign_keys = ON');
+    // Two connections (app and background sync) may write the same file; wait
+    // for the other's lock instead of failing.
+    await db.rawQuery('PRAGMA busy_timeout = 5000');
   }
 
   Future<void> close() => db.close();

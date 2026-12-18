@@ -390,6 +390,28 @@ describe("google", () => {
     expect(services.records.get("calendar_event", "early1")!.data.googleId).toBe("late1");
   });
 
+  test("copies of Google events and events of a removed calendar are never written to Google", async () => {
+    connectAccount();
+    const calUid = calendarUidFor("sub1", "main@x");
+    services.db.query("INSERT INTO google_calendars (uid, account_id, calendar_id, channel_expires_at) VALUES (?, 'sub1', 'main@x', ?)").run(calUid, Date.now() + 9e9);
+    services.records.put("calendar", calUid, { summary: "Main", accessRole: "owner" }, { origin: "google" });
+    services.records.put("setting", "default_calendar", { value: calUid }, { origin: "device" });
+    const at = { startsAt: 1_797_000_000_000, endsAt: 1_797_003_600_000 };
+    services.records.put("calendar_event", "g_orig", { calendarUid: calUid, title: "Call", ...at, googleId: "orig", origin: "google" }, { origin: "google" });
+    const push = (uid: string, data: object) =>
+      services.records.push([{ entity: "calendar_event", uid, data, updatedAt: Date.now() }], "device");
+    push("evt_copy", { calendarUid: calUid, title: "Call", ...at });
+    push("evt_gone", { calendarUid: "gcal_removed", title: "Purim", ...at });
+    push("evt_new", { calendarUid: calUid, title: "Call", startsAt: at.startsAt + 1, endsAt: at.endsAt });
+    googleRoutes.push((method, url) => (method === "POST" && url.pathname.endsWith("/events") ? Response.json({ id: "made", etag: "1" }) : undefined));
+    for (const uid of ["evt_copy", "evt_gone", "evt_new"]) await services.google.writeEvent(uid);
+
+    expect(googleCalls.filter((c) => c.method === "POST")).toHaveLength(1);
+    expect(services.records.get("calendar_event", "evt_copy")!.deleted).toBe(true);
+    expect(services.records.get("calendar_event", "evt_gone")!.data.googleId).toBeUndefined();
+    expect(services.records.get("calendar_event", "evt_new")!.data.googleId).toBe("made");
+  });
+
   test("a cancelled Google event deletes the record", async () => {
     connectAccount();
     const calUid = calendarUidFor("sub1", "c");

@@ -60,6 +60,7 @@ void callbackDispatcher() {
     if (api == null) return true;
     final database = await AppDatabase.open(
       modules: [for (final app in installedApps) app.migrations],
+      singleInstance: false,
     );
     try {
       await buildSyncEngine(database, ImageStore()).run(api);

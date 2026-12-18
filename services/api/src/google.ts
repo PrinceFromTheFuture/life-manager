@@ -510,8 +510,35 @@ export class Google {
   private resolveTarget(data: CalendarEvent): CalendarRow | null {
     const uid = data.calendarUid ?? this.defaultCalendar();
     if (!uid) return null;
-    // A calendar that was disconnected: fall back to the default.
-    return this.calendarRow(uid) ?? (data.calendarUid ? this.calendarRow(this.defaultCalendar() ?? "") : null);
+    // A calendar that is gone (disconnected, or left out of sync) is not a
+    // reason to write the event somewhere else: it simply stays unwritten.
+    const cal = this.calendarRow(uid);
+    if (!cal) return null;
+    const role = this.records.get<Calendar>("calendar", uid)?.data.accessRole;
+    return role === undefined || role === "owner" || role === "writer" ? cal : null;
+  }
+
+  /**
+   * The event Google already has that this unwritten one merely repeats: same
+   * calendar, title and times. A client that lost track of where a row came
+   * from sends such copies; writing them would duplicate the calendar.
+   */
+  private googleTwin(uid: string, data: CalendarEvent, calendarUid: string): boolean {
+    if (data.recurrence?.length) return false;
+    return (
+      this.db
+        .query<{ uid: string }, [string, string, string, number, number]>(
+          `SELECT uid FROM records
+           WHERE entity = 'calendar_event' AND deleted = 0 AND uid != ?
+             AND json_extract(data, '$.googleId') IS NOT NULL
+             AND json_extract(data, '$.calendarUid') = ?
+             AND json_extract(data, '$.title') = ?
+             AND json_extract(data, '$.startsAt') = ?
+             AND json_extract(data, '$.endsAt') = ?
+           LIMIT 1`,
+        )
+        .get(uid, calendarUid, data.title, data.startsAt, data.endsAt) !== null
+    );
   }
 
   /**
@@ -563,6 +590,11 @@ export class Google {
     const body = toGoogle(data);
 
     if (!data.googleId) {
+      if (this.googleTwin(uid, data, target.uid)) {
+        // Tombstoned, so the client that sent the copy drops it too.
+        this.records.put("calendar_event", uid, null, { deleted: true, origin: "server", force: true });
+        return;
+      }
       const created = await this.call<GoogleEvent>(target.account_id, "POST", `/calendars/${encodeURIComponent(target.calendar_id)}/events`, { body });
       this.records.patch<CalendarEvent & { liveCalendarUid: string }>("calendar_event", uid, {
         googleId: created.id,

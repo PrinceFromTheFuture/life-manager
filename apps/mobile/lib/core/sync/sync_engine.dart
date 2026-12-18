@@ -128,9 +128,30 @@ class SyncEngine {
     return completer.future;
   }
 
+  /// The app and the background job run in different isolates with their
+  /// own connections; a lease in the database keeps them from syncing at once.
+  static const leaseKey = 'lease_until';
+  static const _lease = Duration(minutes: 3);
+
+  Future<bool> _takeLease(SyncStore store) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return db.transaction((txn) async {
+      final rows = await txn.query('sync_state', columns: ['value'], where: 'key = ?', whereArgs: [leaseKey]);
+      final until = rows.isEmpty ? null : int.tryParse('${rows.first['value']}');
+      if (until != null && until > now) return false;
+      await txn.insert(
+        'sync_state',
+        {'key': leaseKey, 'value': '${now + _lease.inMilliseconds}'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      return true;
+    });
+  }
+
   Future<SyncReport> _run(SyncApi api) async {
     final store = SyncStore(db);
     final report = SyncReport(errors: []);
+    if (!await _takeLease(store)) return report; // the other isolate is syncing
     try {
       await _push(api, store, report);
       await _pull(api, store, report);
@@ -139,6 +160,8 @@ class SyncEngine {
     } on Object catch (error) {
       await store.setState(lastErrorKey, '$error');
       rethrow;
+    } finally {
+      await store.setState(leaseKey, null);
     }
     return report;
   }
